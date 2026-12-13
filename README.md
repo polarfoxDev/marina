@@ -5,12 +5,6 @@
 Marina is a config-driven backup orchestrator that backs up Docker volumes and databases directly to any S3-compatible bucket, with optional
 end-to-end encryption. In addition, Marina supports custom Docker image backends for destinations S3 doesn't cover.
 
-## Project Status
-
-> [!WARNING]
-> Marina is still **beta** software. While the core functionality is stable and basically production-ready, breaking changes may occur between releases.
-> Migration paths are not guaranteed until version 1.0. Always review the [CHANGELOG](CHANGELOG.md) before upgrading.
-
 ## Features
 
 - **Config-driven**: Define all backup targets in config.yml with YAML syntax
@@ -386,7 +380,7 @@ go test ./...
 
 ## License
 
-This project is open source. See the repository for license details.
+Marina is licensed under the [MIT License](LICENSE).
 
 ## Contributing
 
