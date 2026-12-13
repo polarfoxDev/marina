@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { api } from "../api";
-import type { JobStatus } from "../types";
+import type { InstanceBackupSchedule, JobStatus } from "../types";
 import {
   formatDate,
   formatRelativeTime,
   getStatusColor,
   getStatusLabel,
 } from "../utils";
+import { RunNowButton } from "./RunNowButton";
 
 interface JobStatusesViewProps {
   instanceId: string;
@@ -15,17 +16,23 @@ interface JobStatusesViewProps {
 
 export function JobStatusesView({ instanceId }: JobStatusesViewProps) {
   const [jobs, setJobs] = useState<JobStatus[]>([]);
+  const [schedules, setSchedules] = useState<InstanceBackupSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadJobs = useCallback(async () => {
     try {
-      const data = await api.getJobStatus(instanceId);
+      const [data, allSchedules] = await Promise.all([
+        api.getJobStatus(instanceId),
+        api.getSchedules(),
+      ]);
       setJobs(data.sort((a, b) => b.iid - a.iid)); // Sort by iid descending
+      // Nodes that have this instance configured (one in single-node mode)
+      setSchedules(allSchedules.filter((s) => s.instanceId === instanceId));
       setError(null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load job statuses"
+        err instanceof Error ? err.message : "Failed to load job statuses",
       );
     } finally {
       setLoading(false);
@@ -63,12 +70,34 @@ export function JobStatusesView({ instanceId }: JobStatusesViewProps) {
         >
           ← Back to Schedules
         </Link>
-        <h1 className="text-3xl font-bold text-gray-900">
-          Backup Jobs: {instanceId}
-        </h1>
-        <p className="mt-2 text-gray-600">
-          History of backup jobs for this instance
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">
+              Backup Jobs: {instanceId}
+            </h1>
+            <p className="mt-2 text-gray-600">
+              History of backup jobs for this instance
+            </p>
+          </div>
+          {schedules.length > 0 && (
+            <div className="flex flex-col items-end gap-2">
+              {schedules.map((schedule) => (
+                <RunNowButton
+                  key={schedule.nodeUrl ?? "local"}
+                  instanceId={instanceId}
+                  nodeUrl={schedule.nodeUrl}
+                  running={schedule.latestJobStatus === "in_progress"}
+                  label={
+                    schedules.length > 1
+                      ? `Run now on ${schedule.nodeName ?? "local node"}`
+                      : "Run now"
+                  }
+                  onTriggered={() => setTimeout(loadJobs, 3000)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
         {jobs.length > 0 &&
           (() => {
             const nodes = [
@@ -138,7 +167,7 @@ export function JobStatusesView({ instanceId }: JobStatusesViewProps) {
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span
                       className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getStatusColor(
-                        job.status
+                        job.status,
                       )}`}
                     >
                       {getStatusLabel(job.status)}

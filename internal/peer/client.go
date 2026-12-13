@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -795,4 +797,78 @@ func (c *Client) recordSuccess(peerURL string) {
 
 	delete(c.failures, peerURL)
 	delete(c.backoffUntil, peerURL)
+}
+
+// IsPeer reports whether peerURL is one of the configured peers.
+func (c *Client) IsPeer(peerURL string) bool {
+	for _, p := range c.peers {
+		if p == peerURL {
+			return true
+		}
+	}
+	return false
+}
+
+// TriggerBackup asks a peer node to start a manual backup run for one of its
+// instances. It returns the peer's HTTP status code and response body so the
+// caller can pass them through to the user.
+func (c *Client) TriggerBackup(ctx context.Context, peerURL, instanceID string) (int, []byte, error) {
+	endpoint := fmt.Sprintf("%s/api/schedules/%s/run", peerURL, url.PathEscape(instanceID))
+
+	do := func() (*http.Response, error) {
+		reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
+		req, err := http.NewRequestWithContext(reqCtx, "POST", endpoint, nil)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("create request: %w", err)
+		}
+		req.Header.Set("X-Marina-Mesh", "true")
+		c.addAuthHeader(req)
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+		return resp, nil
+	}
+
+	resp, err := do()
+	if err != nil {
+		return 0, nil, fmt.Errorf("trigger backup: %w", err)
+	}
+
+	// If we get 401, the token might be expired - clear it and retry once
+	if resp.StatusCode == http.StatusUnauthorized && c.password != "" {
+		resp.Body.Close()
+		if u, perr := url.Parse(endpoint); perr == nil {
+			c.tokensMu.Lock()
+			delete(c.tokens, u.Scheme+"://"+u.Host)
+			c.tokensMu.Unlock()
+		}
+
+		resp, err = do()
+		if err != nil {
+			return 0, nil, fmt.Errorf("trigger backup (retry): %w", err)
+		}
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return resp.StatusCode, nil, fmt.Errorf("read response: %w", err)
+	}
+	return resp.StatusCode, body, nil
+}
+
+// cancelOnClose releases a request context once the response body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
 }

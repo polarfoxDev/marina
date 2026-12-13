@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -190,6 +191,14 @@ func createSchema(db *sql.DB) error {
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_backup_schedules_instance_id ON backup_schedules(instance_id);
+
+	-- Manual "run now" requests. The API process inserts a row, the manager
+	-- process polls the table, deletes the row and runs the backup. At most
+	-- one pending request per instance.
+	CREATE TABLE IF NOT EXISTS backup_triggers (
+		instance_id TEXT NOT NULL PRIMARY KEY,
+		requested_at TIMESTAMP NOT NULL
+	);
 	`
 
 	_, err := db.Exec(schema)
@@ -529,6 +538,71 @@ func (d *DB) ArchiveOldInstances(ctx context.Context, activeInstanceIDs []string
 		return fmt.Errorf("failed to mark inactive instances: %w", err)
 	}
 	return nil
+}
+
+// ErrUnknownInstance is returned when a trigger is requested for an instance
+// that has no backup schedule.
+var ErrUnknownInstance = errors.New("unknown instance")
+
+// RequestBackupTrigger queues a manual backup run for an instance. It returns
+// queued=false (and no error) if a request for that instance is already
+// pending, and ErrUnknownInstance if the instance has no schedule.
+func (d *DB) RequestBackupTrigger(ctx context.Context, instanceID string) (queued bool, err error) {
+	var exists int
+	err = d.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM backup_schedules WHERE instance_id = ?", instanceID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("failed to look up schedule: %w", err)
+	}
+	if exists == 0 {
+		return false, ErrUnknownInstance
+	}
+
+	result, err := d.db.ExecContext(ctx,
+		"INSERT INTO backup_triggers (instance_id, requested_at) VALUES (?, ?) ON CONFLICT(instance_id) DO NOTHING",
+		instanceID, time.Now(),
+	)
+	if err != nil {
+		return false, fmt.Errorf("failed to queue backup trigger: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	return n > 0, nil
+}
+
+// ClaimBackupTriggers removes all pending manual backup requests and returns
+// the instance IDs they were for.
+func (d *DB) ClaimBackupTriggers(ctx context.Context) ([]string, error) {
+	rows, err := d.db.QueryContext(ctx, "DELETE FROM backup_triggers RETURNING instance_id")
+	if err != nil {
+		return nil, fmt.Errorf("failed to claim backup triggers: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan backup trigger: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// ClearBackupTriggers drops any pending manual backup requests (used at
+// startup so requests made before a restart don't fire unexpectedly).
+func (d *DB) ClearBackupTriggers(ctx context.Context) (int, error) {
+	result, err := d.db.ExecContext(ctx, "DELETE FROM backup_triggers")
+	if err != nil {
+		return 0, fmt.Errorf("failed to clear backup triggers: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	return int(n), nil
 }
 
 func placeholders(n int) string {
