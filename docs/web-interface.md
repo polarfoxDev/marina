@@ -8,6 +8,7 @@ The Marina web interface is a React-based dashboard for monitoring backup status
 - **Job Status View**: Monitor backup job execution and results
 - **Job Details & Logs**: Detailed view with log filtering and search
 - **Mesh Mode**: Unified monitoring across multiple Marina nodes
+- **Mesh Overview**: With peers configured, a "Mesh" tab lists every node with its online status, Marina version and backup instances
 - **Version**: The Marina version is shown next to the title in the header
 - **Authentication**: Optional password protection for the dashboard
 
@@ -92,6 +93,8 @@ STATIC_DIR=/app/web                     # Directory for React app build
 #### Health & Status
 
 - `GET /api/health` - Health check
+- `GET /api/info` - Node name, Marina version and number of configured peers
+- `GET /api/mesh` - This node and every peer: online status, version, backup instances
 - `GET /api/schedules` - All schedules (includes mesh peers)
 - `GET /api/status/{instanceID}` - Job statuses for specific instance
 

@@ -147,7 +147,8 @@ func main() {
 
 		r.Route("/api", func(r chi.Router) {
 			r.Get("/health", handleHealth())
-			r.Get("/info", handleInfo(nodeName))
+			r.Get("/info", handleInfo(nodeName, len(cfg.Peers)))
+			r.Get("/mesh", handleGetMesh(db, peerClient, nodeName))
 
 			r.Route("/status", func(r chi.Router) {
 				r.Get("/{instanceID}", handleGetJobStatus(db, peerClient, nodeName))
@@ -225,13 +226,74 @@ func handleHealth() http.HandlerFunc {
 }
 
 // Info endpoint - returns node information
-func handleInfo(nodeName string) http.HandlerFunc {
+func handleInfo(nodeName string, peerCount int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, map[string]interface{}{
-			"nodeName": nodeName,
-			"version":  version.Version,
+			"nodeName":  nodeName,
+			"version":   version.Version,
+			"peerCount": peerCount,
 		})
 	}
+}
+
+// MeshNode is one node in the mesh overview.
+type MeshNode struct {
+	NodeName  string                              `json:"nodeName"`
+	NodeURL   string                              `json:"nodeUrl,omitempty"` // empty for this node
+	Local     bool                                `json:"local"`
+	Online    bool                                `json:"online"`
+	Version   string                              `json:"version,omitempty"`
+	Error     string                              `json:"error,omitempty"`
+	Instances []*model.InstanceBackupScheduleView `json:"instances"`
+}
+
+// GET /api/mesh - Overview of this node and every configured peer: online
+// status, Marina version and backup instances. Peers are queried live.
+func handleGetMesh(db *database.DB, peerClient *peer.Client, nodeName string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+
+		local, err := db.GetAllSchedules(ctx)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to get schedules: %v", err), http.StatusInternalServerError)
+			return
+		}
+		nodes := []MeshNode{{
+			NodeName:  nodeName,
+			Local:     true,
+			Online:    true,
+			Version:   version.Version,
+			Instances: nonNilSchedules(local),
+		}}
+
+		if peerClient != nil {
+			for _, p := range peerClient.FetchOverview(ctx) {
+				node := MeshNode{
+					NodeName:  p.Info.NodeName,
+					NodeURL:   p.NodeURL,
+					Online:    p.Online,
+					Version:   p.Info.Version,
+					Instances: nonNilSchedules(p.Schedules),
+				}
+				if node.NodeName == "" {
+					node.NodeName = p.NodeURL
+				}
+				if p.Error != nil {
+					node.Error = p.Error.Error()
+				}
+				nodes = append(nodes, node)
+			}
+		}
+
+		respondJSON(w, map[string]interface{}{"nodes": nodes})
+	}
+}
+
+func nonNilSchedules(s []*model.InstanceBackupScheduleView) []*model.InstanceBackupScheduleView {
+	if s == nil {
+		return []*model.InstanceBackupScheduleView{}
+	}
+	return s
 }
 
 // GET /api/schedules - Get all backup schedules (local + mesh peers)

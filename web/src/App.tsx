@@ -5,12 +5,14 @@ import { SchedulesView } from "./components/SchedulesView";
 import { JobStatusesView } from "./components/JobStatusesView";
 import { JobDetailsView } from "./components/JobDetailsView";
 import { SystemLogsView } from "./components/SystemLogsView";
+import { MeshView } from "./components/MeshView";
 import { LoginView } from "./components/LoginView";
 
 function App() {
   const [authRequired, setAuthRequired] = useState<boolean | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [meshEnabled, setMeshEnabled] = useState(false);
 
   async function checkAuth() {
     try {
@@ -35,6 +37,15 @@ function App() {
   useEffect(() => {
     checkAuth();
   }, []);
+
+  // Show the Mesh tab only when this node has peers configured
+  useEffect(() => {
+    if (loading || (authRequired && !authenticated)) return;
+    api
+      .getInfo()
+      .then((info) => setMeshEnabled(info.peerCount > 0))
+      .catch((err) => console.error("Failed to load node info:", err));
+  }, [loading, authRequired, authenticated]);
 
   async function handleLogout() {
     try {
@@ -95,6 +106,14 @@ function App() {
                 >
                   Schedules
                 </Link>
+                {meshEnabled && (
+                  <Link
+                    to="/mesh"
+                    className="text-sm text-gray-600 hover:text-gray-900 font-medium"
+                  >
+                    Mesh
+                  </Link>
+                )}
                 <Link
                   to="/logs"
                   className="text-sm text-gray-600 hover:text-gray-900 font-medium"
@@ -122,6 +141,9 @@ function App() {
           </Route>
           <Route path="/logs">
             <SystemLogsView />
+          </Route>
+          <Route path="/mesh">
+            <MeshView />
           </Route>
           <Route path="/instance/:instanceId/job/:jobId">
             {(params) => (

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- "Mesh" tab in the web UI, shown when `peers:` are configured: every node with its online status,
+  Marina version (highlighted if it differs from this node's) and its backup instances with their
+  targets and latest status. Backed by the new `GET /api/mesh` endpoint, which queries the peers
+  live; `GET /api/info` now also returns `peerCount`
 - The web UI header shows the Marina version. `web/package.json` now carries the app version
   (it was a fixed `1.0.0`) and must be bumped together with `VERSION`; a unit test enforces this
 
