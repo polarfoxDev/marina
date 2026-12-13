@@ -10,6 +10,14 @@ Marina uses semantic versioning (MAJOR.MINOR.PATCH) and follows a develop-to-mai
    - Use categories: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`
 3. **When ready to release**, merge `develop` to `main` after updating the version
 
+### Preview builds (`next`)
+
+Every push to `develop` whose tests pass is built and published as the `next` image
+(`ghcr.io/polarfoxdev/marina:next` and `polarfoxdev/marina:next`) by
+`.github/workflows/next.yml`. It reports its version as `VERSION` plus the commit, e.g.
+`1.0.0-next.3f2a9c1`, in the web UI header and `marinactl --version`. It creates no git tag
+and no GitHub release, and never moves `latest`.
+
 ## Creating a Release
 
 ### 1. Update Version and Changelog

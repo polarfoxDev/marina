@@ -41,7 +41,9 @@ COPY web/package.json web/pnpm-lock.yaml ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile
 COPY web/ ./
-RUN pnpm run build
+# Defaults to web/package.json's version; CI sets it for develop builds
+ARG VERSION=""
+RUN APP_VERSION="${VERSION}" pnpm run build
 
 FROM alpine:3.20 AS runner
 WORKDIR /

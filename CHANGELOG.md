@@ -13,6 +13,7 @@ First stable release. From here on Marina follows semantic versioning strictly.
 
 ### Added
 
+- `next` Docker image, built from `develop` after its tests pass, for trying unreleased changes. It shows its version as e.g. `1.0.0-next.3f2a9c1`; no git tag or GitHub release is created
 - Marina logo, shown in the README, the web UI header, the login page and as favicon
 - Self-contained quickstart example (`examples/quickstart`): Marina, a local S3 server, a database and a volume, started with one `docker compose up`
 - README: overview of what Marina does and doesn't do, an architecture diagram (D2 source in `docs/diagrams`) and screenshots of the web UI
