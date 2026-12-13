@@ -9,11 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/client"
 	"github.com/polarfoxDev/marina/internal/logging"
 	"github.com/polarfoxDev/marina/internal/model"
 )
@@ -83,7 +82,7 @@ type CustomImageBackend struct {
 
 // NewCustomImageBackend creates a new custom image backend
 func NewCustomImageBackend(id, customImage string, env map[string]string, hostname, hostBackupPath string) (*CustomImageBackend, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, fmt.Errorf("create docker client: %w", err)
 	}
@@ -109,7 +108,7 @@ func (b *CustomImageBackend) GetType() BackendType {
 // Init initializes the backend by pulling the custom image if needed
 func (b *CustomImageBackend) Init(ctx context.Context) error {
 	// Always try to pull to get latest; fallback to local image if pull fails.
-	rc, err := b.dockerClient.ImagePull(ctx, b.CustomImage, image.PullOptions{})
+	rc, err := b.dockerClient.ImagePull(ctx, b.CustomImage, client.ImagePullOptions{})
 	if err != nil {
 		// Check if image exists locally
 		_, inspectErr := b.dockerClient.ImageInspect(ctx, b.CustomImage)
@@ -165,7 +164,7 @@ func (b *CustomImageBackend) Backup(ctx context.Context, snap Snapshot) (string,
 
 	// Create container with unique name
 	containerName := fmt.Sprintf("marina-custom-%s-%d", b.ID, time.Now().UnixNano())
-	resp, err := b.dockerClient.ContainerCreate(ctx, config, hostConfig, nil, nil, containerName)
+	resp, err := b.dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{Config: config, HostConfig: hostConfig, Name: containerName})
 	if err != nil {
 		return "", fmt.Errorf("create backup container: %w", err)
 	}
@@ -174,11 +173,11 @@ func (b *CustomImageBackend) Backup(ctx context.Context, snap Snapshot) (string,
 	// Ensure cleanup on error
 	defer func() {
 		timeout := 2
-		_ = b.dockerClient.ContainerStop(ctx, containerID, container.StopOptions{Timeout: &timeout})
+		_, _ = b.dockerClient.ContainerStop(ctx, containerID, client.ContainerStopOptions{Timeout: &timeout})
 	}()
 
 	// Start the container first
-	if err := b.dockerClient.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
+	if _, err := b.dockerClient.ContainerStart(ctx, containerID, client.ContainerStartOptions{}); err != nil {
 		return "", fmt.Errorf("start backup container: %w", err)
 	}
 
@@ -196,7 +195,7 @@ func (b *CustomImageBackend) Backup(ctx context.Context, snap Snapshot) (string,
 	}
 
 	// Attach to logs after container is started
-	logStream, err := b.dockerClient.ContainerLogs(ctx, containerID, container.LogsOptions{
+	logStream, err := b.dockerClient.ContainerLogs(ctx, containerID, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Follow:     true,
@@ -219,7 +218,8 @@ func (b *CustomImageBackend) Backup(ctx context.Context, snap Snapshot) (string,
 	}()
 
 	// Wait for container to complete
-	statusCh, waitErrCh := b.dockerClient.ContainerWait(ctx, containerID, container.WaitConditionNotRunning)
+	waitRes := b.dockerClient.ContainerWait(ctx, containerID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
+	statusCh, waitErrCh := waitRes.Result, waitRes.Error
 	var exitCode int64
 	select {
 	case err := <-waitErrCh:
@@ -232,7 +232,7 @@ func (b *CustomImageBackend) Backup(ctx context.Context, snap Snapshot) (string,
 
 	// Wait for log streaming to complete and flush any remaining buffered data
 	if err := <-errChan; err != nil {
-		_ = b.dockerClient.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true})
+		_, _ = b.dockerClient.ContainerRemove(ctx, containerID, client.ContainerRemoveOptions{Force: true})
 		return "", err
 	}
 
@@ -240,7 +240,7 @@ func (b *CustomImageBackend) Backup(ctx context.Context, snap Snapshot) (string,
 	stdoutWriter.flush()
 	stderrWriter.flush()
 
-	_ = b.dockerClient.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true})
+	_, _ = b.dockerClient.ContainerRemove(ctx, containerID, client.ContainerRemoveOptions{Force: true})
 
 	// Check exit code - only return logs on error
 	if exitCode != 0 {

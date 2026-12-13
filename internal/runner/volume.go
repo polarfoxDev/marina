@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/client"
 
 	"github.com/polarfoxDev/marina/internal/docker"
 	"github.com/polarfoxDev/marina/internal/logging"
@@ -17,20 +17,20 @@ import (
 // stageVolume prepares a volume for backup and returns the staged paths and cleanup function
 func (r *Runner) stageVolume(ctx context.Context, instanceID, timestamp string, target model.BackupTarget, jobLogger *logging.JobLogger) ([]string, cleanupFunc, error) {
 	// Look up volume from Docker to ensure it exists
-	volumeInfo, err := r.Docker.VolumeInspect(ctx, target.Name)
+	volumeInfo, err := r.Docker.VolumeInspect(ctx, target.Name, client.VolumeInspectOptions{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("volume %q not found: %w", target.Name, err)
 	}
-	jobLogger.Debug("found volume: %s", volumeInfo.Name)
+	jobLogger.Debug("found volume: %s", volumeInfo.Volume.Name)
 
 	// Find containers using this volume (for hooks and optional stopping)
 	var attachedCtrs []string
 	if target.StopAttached {
-		containers, err := r.Docker.ContainerList(ctx, container.ListOptions{All: true})
+		containers, err := r.Docker.ContainerList(ctx, client.ContainerListOptions{All: true})
 		if err != nil {
 			return nil, nil, fmt.Errorf("list containers: %w", err)
 		}
-		for _, c := range containers {
+		for _, c := range containers.Items {
 			for _, m := range c.Mounts {
 				if m.Type == "volume" && m.Name == target.Name {
 					attachedCtrs = append(attachedCtrs, c.ID)
@@ -54,13 +54,13 @@ func (r *Runner) stageVolume(ctx context.Context, instanceID, timestamp string, 
 			}
 
 			// Skip if mounted read-only
-			ctrInfo, err := r.Docker.ContainerInspect(ctx, ctr)
+			ctrInfo, err := r.Docker.ContainerInspect(ctx, ctr, client.ContainerInspectOptions{})
 			if err != nil {
 				return nil, nil, fmt.Errorf("inspect container: %w", err)
 			}
 			// Check if the target volume is mounted read-only in this container
 			skipStop := false
-			for _, m := range ctrInfo.Mounts {
+			for _, m := range ctrInfo.Container.Mounts {
 				if m.Type == "volume" && m.Name == target.Name && m.Mode == "ro" {
 					jobLogger.Info("container %s: volume %s is mounted read-only, skipping stop", ctr, target.Name)
 					skipStop = true

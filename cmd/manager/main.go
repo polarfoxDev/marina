@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 
 	"github.com/polarfoxDev/marina/internal/backend"
 	"github.com/polarfoxDev/marina/internal/config"
@@ -87,7 +87,7 @@ func main() {
 	logger.Info("using node name %s for backups", nodeName)
 
 	// Create Docker client
-	dcli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	dcli, err := client.New(client.FromEnv)
 	if err != nil {
 		log.Fatalf("docker client: %v", err)
 	}

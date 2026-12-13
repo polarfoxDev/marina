@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 
 	"github.com/polarfoxDev/marina/internal/docker"
 	"github.com/polarfoxDev/marina/internal/logging"
@@ -17,13 +18,13 @@ import (
 // stageDatabase prepares a database backup and returns the staged path and cleanup function
 func (r *Runner) stageDatabase(ctx context.Context, instanceID, timestamp string, target model.BackupTarget, jobLogger *logging.JobLogger) (string, cleanupFunc, error) {
 	// Look up container from Docker to ensure it exists
-	containers, err := r.Docker.ContainerList(ctx, container.ListOptions{All: true})
+	containers, err := r.Docker.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return "", nil, fmt.Errorf("list containers: %w", err)
 	}
 
 	var ctrInfo *container.Summary
-	for _, c := range containers {
+	for _, c := range containers.Items {
 		if len(c.Names) == 0 {
 			continue
 		}
