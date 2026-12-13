@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Hooks need exactly one of `container`/`image` and a `command`
   - Timeouts must be positive; `peers` must be `http(s)://host[:port]` URLs
 
+### Removed
+
+- Redis is no longer listed as a supported database in the docs -- it never was: there is no
+  Redis dump support, and such targets always failed with "unsupported db kind"
+
 ### Security
 
 - `GET /api/logs/job/{id}?nodeUrl=` now only accepts peers listed in `peers:` (400 otherwise).

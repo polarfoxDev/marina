@@ -72,7 +72,7 @@ type TargetConfig struct {
 	DB           string   `yaml:"db,omitempty"`           // Container name for database (mutually exclusive with Volume)
 	Paths        []string `yaml:"paths,omitempty"`        // Paths to backup (for volumes, default: ["/"])
 	StopAttached *bool    `yaml:"stopAttached,omitempty"` // Stop containers using volume (for volumes)
-	DBKind       string   `yaml:"dbKind,omitempty"`       // Database type: postgres, mysql, mariadb, mongo, redis (auto-detected if not provided)
+	DBKind       string   `yaml:"dbKind,omitempty"`       // Database type: postgres, mysql, mariadb, mongo (auto-detected if not provided)
 	DumpArgs     []string `yaml:"dumpArgs,omitempty"`     // Arguments for database dump command
 }
 

@@ -18,7 +18,7 @@ end-to-end encryption. In addition, Marina supports custom Docker image backends
 - **Optional end-to-end encryption**: Password-based encryption ([age](https://age-encryption.org/)) applied before upload; omit it to store archives unencrypted
 - **Restore**: [`marinactl`](#restoring-a-backup) lists and restores snapshots straight from the bucket
 - **Custom backup backends**: Use custom Docker images for destinations other than S3
-- **Database dumps**: Native support for PostgreSQL, MySQL, MariaDB, MongoDB, and Redis with auto-detection
+- **Database dumps**: Native support for PostgreSQL, MySQL, MariaDB, and MongoDB with auto-detection
 - **Volume backups**: Back up Docker volumes with optional container stop/start
 - **Runtime validation**: Targets validated at backup time—missing containers/volumes are skipped with warnings
 - **Flexible scheduling**: Per-instance cron schedules
@@ -223,7 +223,7 @@ targets:
 | Field      | Required | Description                                   | Example                                                    |
 | ---------- | -------- | --------------------------------------------- | ---------------------------------------------------------- |
 | `db`       | Yes      | Container name (as shown in `docker ps`)      | `"postgres"`, `"my-mysql"`                                 |
-| `dbKind`   | No*      | Database type (auto-detected if not provided) | `"postgres"`, `"mysql"`, `"mariadb"`, `"mongo"`, `"redis"` |
+| `dbKind`   | No*      | Database type (auto-detected if not provided) | `"postgres"`, `"mysql"`, `"mariadb"`, `"mongo"`            |
 | `dumpArgs` | No       | Additional arguments for dump command         | `["--clean", "--if-exists"]` (PostgreSQL)                  |
 
 **\*dbKind auto-detection**: Marina automatically detects the database type from the container image name (e.g., `postgres:16` → `postgres`).

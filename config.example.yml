@@ -24,7 +24,7 @@ instances:
       # Simple syntax (recommended for simple targets)
       - volume: app-uploads
       - volume: app-config
-      - db: app-postgres # dbKind auto-detected from image (postgres, mysql, mariadb, mongo, redis)
+      - db: app-postgres # dbKind auto-detected from image (postgres, mysql, mariadb, mongo)
       - db: app-mysql
       - db: app-mariadb
       # Full object syntax (use when you need custom settings)
