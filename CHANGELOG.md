@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+First stable release. From here on Marina follows semantic versioning strictly.
+
 ### Added
 
 - Self-contained quickstart example (`examples/quickstart`): Marina, a local S3 server, a database and a volume, started with one `docker compose up`
@@ -405,7 +409,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker event listener for dynamic discovery
 - Configuration via config.yml and Docker labels
 
-[Unreleased]: https://github.com/polarfoxDev/marina/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/polarfoxDev/marina/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/polarfoxDev/marina/compare/v0.14.0...v1.0.0
 [0.14.0]: https://github.com/polarfoxDev/marina/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/polarfoxDev/marina/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/polarfoxDev/marina/compare/v0.11.0...v0.12.0
