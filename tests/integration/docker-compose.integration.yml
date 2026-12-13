@@ -1,35 +1,41 @@
 services:
-  # S3-compatible destination for the integration tests -- replaces the
-  # local restic repository volume. container_name is set explicitly so
-  # the mesh stack (a separate compose project on the same external
-  # network) can reach it by a stable hostname.
-  minio:
-    image: minio/minio:latest
-    container_name: marina-it-minio
-    command: ["server", "/data"]
+  # S3-compatible destination for the integration tests: Versity S3 Gateway
+  # serving a plain directory over the S3 API. (MinIO's images are no longer
+  # pullable from Docker Hub or quay.io.) container_name is set explicitly so
+  # the mesh stack (a separate compose project on the same external network)
+  # can reach it by a stable hostname.
+  s3:
+    image: versity/versitygw:latest
+    container_name: marina-it-s3
+    command: ["--port", ":9000", "posix", "/data"]
     environment:
-      - MINIO_ROOT_USER=minioadmin
-      - MINIO_ROOT_PASSWORD=minioadmin
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 2s
-      timeout: 5s
-      retries: 20
+      - ROOT_ACCESS_KEY=itaccess
+      - ROOT_SECRET_KEY=itsecret
+    volumes:
+      - s3data:/data
     networks:
       - mesh
 
   # One-shot bucket bootstrap. Marina's S3 backend never creates buckets
   # itself (Init only checks they exist), so the bucket has to be created
-  # before marina starts.
+  # before marina starts. Retries until the gateway is accepting requests,
+  # which doubles as its readiness check.
   createbuckets:
-    image: minio/mc:latest
+    image: amazon/aws-cli:latest
     depends_on:
-      minio:
-        condition: service_healthy
+      - s3
+    environment:
+      - AWS_ACCESS_KEY_ID=itaccess
+      - AWS_SECRET_ACCESS_KEY=itsecret
+      - AWS_DEFAULT_REGION=us-east-1
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://marina-it-minio:9000 minioadmin minioadmin &&
-      mc mb --ignore-existing local/it-bucket
+      for i in $$(seq 1 30); do
+        aws --endpoint-url http://marina-it-s3:9000 s3api head-bucket --bucket it-bucket 2>/dev/null && exit 0;
+        aws --endpoint-url http://marina-it-s3:9000 s3api create-bucket --bucket it-bucket && exit 0;
+        sleep 2;
+      done;
+      echo 'S3 gateway did not become ready' >&2; exit 1
       "
     networks:
       - mesh
@@ -136,6 +142,7 @@ services:
       - testdata-plain:/mnt/data
 
 volumes:
+  s3data:
   data:
   testdata:
   testdata-empty:

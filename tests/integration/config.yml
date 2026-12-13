@@ -1,10 +1,10 @@
 instances:
   - id: local-integration
     s3:
-      endpoint: marina-it-minio:9000
+      endpoint: marina-it-s3:9000
       bucket: it-bucket
-      accessKeyId: minioadmin
-      secretAccessKey: minioadmin
+      accessKeyId: itaccess
+      secretAccessKey: itsecret
       useSSL: false
       forcePathStyle: true
     encryption:
@@ -38,10 +38,10 @@ instances:
   # database layer that isn't what this test is trying to exercise.
   - id: local-integration-plain
     s3:
-      endpoint: marina-it-minio:9000
+      endpoint: marina-it-s3:9000
       bucket: it-bucket
-      accessKeyId: minioadmin
-      secretAccessKey: minioadmin
+      accessKeyId: itaccess
+      secretAccessKey: itsecret
       useSSL: false
       forcePathStyle: true
     schedule: "1-59/2 * * * *"
