@@ -1,40 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Marina">
-  <!-- Marina's mark, in the style of polarnight.eu: a faceted sailboat in
-       front of the polar-night sun, on a night-blue tile. -->
+  <!-- Marina's mark, in the style of polarnight.eu: a faceted sailboat on
+       the water, on a night-blue tile. -->
   <defs>
     <linearGradient id="marina-tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#14306b"/>
       <stop offset="1" stop-color="#041536"/>
     </linearGradient>
-    <radialGradient id="marina-sun" cx="0.3" cy="0.25" r="0.9">
-      <stop offset="0" stop-color="#eae6ff"/>
-      <stop offset="0.3" stop-color="#dadbff"/>
-      <stop offset="0.6" stop-color="#b0beff"/>
-      <stop offset="1" stop-color="#cc56ff"/>
-    </radialGradient>
     <clipPath id="marina-clip">
       <rect x="4" y="4" width="120" height="120" rx="30"/>
     </clipPath>
   </defs>
   <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#marina-tile)"/>
+  <!-- Mast -->
+  <path d="M62 27 L64 29 L63 89 L61 89 Z" fill="#d0d6ff"/>
+  <!-- Main sail: three facets -->
+  <path d="M65 28 L65 86 L79 68 Z" fill="#1aa2f2"/>
+  <path d="M65 28 L79 68 L100 86 Z" fill="#a8dfff"/>
+  <path d="M65 86 L79 68 L100 86 Z" fill="#0378f2"/>
+  <!-- Jib: three facets -->
+  <path d="M59 36 L50 70 L59 86 Z" fill="#a8dfff"/>
+  <path d="M59 36 L30 86 L50 70 Z" fill="#1aa2f2"/>
+  <path d="M30 86 L50 70 L59 86 Z" fill="#0378f2"/>
+  <!-- Hull: deck, violet accent stripe, side -->
+  <path d="M22 89 L106 89 L101 95 L27 95 Z" fill="#eae6ff"/>
+  <path d="M27 95 L101 95 L99.5 97 L28.5 97 Z" fill="#cc56ff"/>
+  <path d="M28.5 97 L99.5 97 L92 106 L36 106 Z" fill="#b0beff"/>
+  <!-- Water, with the hull sitting in it -->
   <g clip-path="url(#marina-clip)">
-    <!-- Sun, low over the water -->
-    <circle cx="78" cy="58" r="32" fill="url(#marina-sun)"/>
-    <!-- Main sail: three facets -->
-    <path d="M62 22 L62 86 L80 66 Z" fill="#1aa2f2"/>
-    <path d="M62 22 L80 66 L96 86 Z" fill="#a8dfff"/>
-    <path d="M62 86 L80 66 L96 86 Z" fill="#0378f2"/>
-    <!-- Jib: two facets -->
-    <path d="M57 36 L57 86 L45 78 Z" fill="#a8dfff"/>
-    <path d="M57 36 L45 78 L31 86 Z" fill="#1aa2f2"/>
-    <path d="M31 86 L45 78 L57 86 Z" fill="#0378f2"/>
-    <!-- Hull -->
-    <path d="M26 90 L102 90 L92 102 L36 102 Z" fill="#eae6ff"/>
-    <path d="M26 90 L102 90 L97 96 L31 96 Z" fill="#ffffff"/>
-    <!-- Water -->
-    <path d="M0 106 L128 106 L128 128 L0 128 Z" fill="#0378f2" fill-opacity=".55"/>
-    <!-- The sun's reflection -->
-    <path d="M60 106 L100 106 L86 114 Z" fill="#b0beff" fill-opacity=".55"/>
-    <path d="M70 116 L94 116 L84 121 Z" fill="#cc56ff" fill-opacity=".45"/>
+    <rect x="0" y="100" width="128" height="28" fill="#0563cc"/>
   </g>
 </svg>
