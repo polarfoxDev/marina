@@ -1,0 +1,83 @@
+# Marina quickstart: a self-contained demo that needs nothing but Docker.
+#
+#   docker compose up -d
+#   open http://localhost:8080   (click "Run now" for a first backup)
+#
+# It starts a local S3-compatible server (Versity S3 Gateway), a PostgreSQL
+# database and a volume with some files, and Marina backing both up to the
+# local S3 bucket every 5 minutes. Remove everything with:
+#
+#   docker compose down -v && rm -rf staging
+name: marina-demo
+
+services:
+  marina:
+    image: ghcr.io/polarfoxdev/marina:latest
+    container_name: marina-demo
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro # to reach volumes and containers
+      - ./staging:/backup # must be a host bind mount (see README)
+      - marina-data:/var/lib/marina # job history and logs
+      - ./config.yml:/config.yml:ro
+    depends_on:
+      s3:
+        condition: service_started
+      postgres:
+        condition: service_started
+      app:
+        condition: service_completed_successfully
+
+  # --- Things to back up -----------------------------------------------------
+
+  # A database; Marina detects from the image that it's PostgreSQL
+  postgres:
+    image: postgres:16-alpine
+    container_name: demo-postgres
+    environment:
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: shop
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  # Stands in for an application: writes a few files into a named volume
+  app:
+    image: alpine:3.22
+    command: >
+      sh -c "mkdir -p /data/uploads &&
+             echo 'Hello from the demo app' > /data/hello.txt &&
+             date > /data/uploads/created-at.txt"
+    volumes:
+      - app-data:/data
+
+  # --- Backup destination ----------------------------------------------------
+
+  # Local S3-compatible server; buckets are plain directories under /data
+  s3:
+    image: versity/versitygw:latest
+    command: ["--port", ":9000", "posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: demo-access-key
+      ROOT_SECRET_KEY: demo-secret-key
+    volumes:
+      - s3-data:/data
+    depends_on:
+      bucket:
+        condition: service_completed_successfully
+
+  # Creates the bucket (Marina never creates buckets itself)
+  bucket:
+    image: alpine:3.22
+    command: mkdir -p /data/marina-backups
+    volumes:
+      - s3-data:/data
+
+volumes:
+  marina-data:
+  postgres-data:
+  s3-data:
+  app-data:
+    name: marina-demo-app-data # fixed name, referenced in config.yml

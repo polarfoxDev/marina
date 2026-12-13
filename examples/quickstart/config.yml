@@ -1,0 +1,19 @@
+# Marina configuration for the quickstart demo (see README for all options)
+nodeName: demo
+
+instances:
+  - id: demo
+    s3:
+      endpoint: s3:9000 # host[:port] of the S3 server, no scheme
+      bucket: marina-backups
+      accessKeyId: demo-access-key
+      secretAccessKey: demo-secret-key
+      useSSL: false
+      forcePathStyle: true
+    encryption:
+      password: demo-password # archives are encrypted before upload
+    schedule: "*/5 * * * *" # every 5 minutes
+    retention: "7d:4w:6m" # keep 7 daily, 4 weekly, 6 monthly snapshots
+    targets:
+      - volume: marina-demo-app-data
+      - db: demo-postgres

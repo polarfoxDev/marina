@@ -1,0 +1,48 @@
+# Marina architecture overview (rendered into ../images/architecture.svg).
+# Re-render after editing (d2 from https://d2lang.com, e.g. `brew install d2`):
+#   d2 --theme 0 --pad 30 architecture.d2 ../images/architecture.svg
+# Edges show the direction data flows (except restore, which reads from S3).
+direction: right
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+  }
+}
+
+classes: {
+  box: {style: {border-radius: 8; stroke-width: 1.5; font-size: 15}}
+  ext: {style: {border-radius: 8; stroke-dash: 4; stroke-width: 1.5; font-size: 15}}
+}
+
+host: Docker host {
+  style: {border-radius: 12; fill: "#F8FAFC"; stroke: "#94A3B8"; font-size: 18}
+
+  apps: Your services {
+    style: {border-radius: 10; fill: "#FFFFFF"; stroke: "#CBD5E1"; font-size: 16}
+    vol: "Docker volumes" {class: box; shape: cylinder}
+    db: "Databases\nPostgres · MySQL\nMariaDB · Mongo" {class: box}
+  }
+
+  marina: Marina container {
+    style: {border-radius: 10; fill: "#EFF6FF"; stroke: "#3B82F6"; font-size: 16}
+    manager: "Backup manager\nschedules · hooks\nretention" {class: box}
+    api: "Web UI + REST API" {class: box}
+    ctl: "marinactl\nlist · restore" {class: box}
+  }
+}
+
+s3: "S3-compatible bucket\nAWS · Hetzner · DO\nself-hosted" {
+  class: box
+  shape: cylinder
+  style: {fill: "#ECFDF5"; stroke: "#10B981"}
+}
+user: "You\n(browser, curl)" {class: ext; shape: person}
+peers: "Other Marina nodes\n(optional mesh)" {class: ext}
+
+host.apps.vol -> host.marina.manager: "copy"
+host.apps.db -> host.marina.manager: "dump"
+host.marina.manager -> s3: "tar + zstd + age" {style: {stroke: "#10B981"; stroke-width: 2}}
+host.marina.ctl -> s3: "restore (reads)" {style.stroke-dash: 4}
+host.marina.api -> user: "status · run now"
+peers -> host.marina.api: "monitoring" {style.stroke-dash: 4}

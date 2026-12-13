@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Self-contained quickstart example (`examples/quickstart`): Marina, a local S3 server, a database and a volume, started with one `docker compose up`
+- README: overview of what Marina does and doesn't do, an architecture diagram (D2 source in `docs/diagrams`) and screenshots of the web UI
 - "Mesh" tab in the web UI, shown when `peers:` are configured: every node with its online status,
   Marina version (highlighted if it differs from this node's) and its backup instances with their
   targets and latest status. Backed by the new `GET /api/mesh` endpoint, which queries the peers

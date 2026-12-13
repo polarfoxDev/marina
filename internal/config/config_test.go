@@ -535,6 +535,7 @@ func TestLoad_RepoExampleConfigs(t *testing.T) {
 	for _, rel := range []string{
 		"../../config.example.yml",
 		"../../examples/custom-backup-image/config.yml",
+		"../../examples/quickstart/config.yml",
 		"../../tests/integration/config.yml",
 		"../../tests/integration/mesh/config.yml",
 	} {
