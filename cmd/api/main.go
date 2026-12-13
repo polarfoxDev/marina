@@ -40,10 +40,11 @@ func main() {
 	}
 
 	// Load configuration to get peer federation settings
+	// Fail closed: carrying on with an empty config would silently disable
+	// authentication (authPassword would be empty).
 	cfg, err := config.Load(envDefault("CONFIG_FILE", "/config.yml"))
 	if err != nil {
-		log.Printf("Warning: could not load config: %v", err)
-		cfg = &config.Config{} // Use empty config if not available
+		log.Fatalf("load config: %v", err)
 	}
 
 	// Determine node name from config (top-level field)
@@ -469,9 +470,15 @@ func handleGetJobLogs(logger *logging.Logger, peerClient *peer.Client) http.Hand
 
 		// Check if this is a request for remote node logs
 		nodeURL := r.URL.Query().Get("nodeUrl")
-		if nodeURL != "" && peerClient != nil {
-			// Fetch logs from remote node
-			ctx := context.Background()
+		if nodeURL != "" {
+			// Only forward to configured peers: fetching from a peer logs in
+			// with our auth password, so an arbitrary nodeUrl would send that
+			// password to whatever host the URL names.
+			if peerClient == nil || !peerClient.IsPeer(nodeURL) {
+				http.Error(w, "Unknown peer node", http.StatusBadRequest)
+				return
+			}
+			ctx := r.Context()
 			peerLogs := peerClient.FetchJobLogs(ctx, nodeURL, jobID, limit)
 			if peerLogs.Error != nil {
 				http.Error(w, fmt.Sprintf("Failed to fetch logs from peer: %v", peerLogs.Error), http.StatusInternalServerError)

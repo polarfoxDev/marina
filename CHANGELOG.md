@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `GET /api/logs/job/{id}?nodeUrl=` now only accepts peers listed in `peers:` (400 otherwise).
+  Previously any URL was accepted, and fetching from it logged in there with the auth password,
+  so a crafted link opened by a logged-in user could send the password to an arbitrary host
+- The API server now exits if the config can't be loaded, instead of continuing with an empty
+  config -- which silently disabled authentication
+
 ### Fixed
 
 - Commands run inside containers (database dumps, volume copies, `beforeBackup`/`afterBackup`
