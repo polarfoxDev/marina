@@ -88,16 +88,19 @@ function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-8">
-              <div className="flex items-baseline gap-2">
-                <h1 className="text-2xl font-bold text-gray-900">
-                  Marina Backup Status
-                </h1>
-                <span
-                  className="text-xs font-mono text-gray-400"
-                  title="Marina version"
-                >
-                  v{__APP_VERSION__}
-                </span>
+              <div className="flex items-center gap-3">
+                <img src="/logo.svg" alt="" className="h-9 w-9" />
+                <div className="flex items-baseline gap-2">
+                  <h1 className="text-2xl font-bold text-gray-900">
+                    Marina Backup Status
+                  </h1>
+                  <span
+                    className="text-xs font-mono text-gray-400"
+                    title="Marina version"
+                  >
+                    v{__APP_VERSION__}
+                  </span>
+                </div>
               </div>
               <nav className="flex space-x-4">
                 <Link

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Marina">
+  <!-- Marina's mark, in the style of polarnight.eu: a faceted sailboat in
+       front of the polar-night sun, on a night-blue tile. -->
+  <defs>
+    <linearGradient id="marina-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14306b"/>
+      <stop offset="1" stop-color="#041536"/>
+    </linearGradient>
+    <radialGradient id="marina-sun" cx="0.3" cy="0.25" r="0.9">
+      <stop offset="0" stop-color="#eae6ff"/>
+      <stop offset="0.3" stop-color="#dadbff"/>
+      <stop offset="0.6" stop-color="#b0beff"/>
+      <stop offset="1" stop-color="#cc56ff"/>
+    </radialGradient>
+    <clipPath id="marina-clip">
+      <rect x="4" y="4" width="120" height="120" rx="30"/>
+    </clipPath>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#marina-tile)"/>
+  <g clip-path="url(#marina-clip)">
+    <!-- Sun, low over the water -->
+    <circle cx="78" cy="58" r="32" fill="url(#marina-sun)"/>
+    <!-- Main sail: three facets -->
+    <path d="M62 22 L62 86 L80 66 Z" fill="#1aa2f2"/>
+    <path d="M62 22 L80 66 L96 86 Z" fill="#a8dfff"/>
+    <path d="M62 86 L80 66 L96 86 Z" fill="#0378f2"/>
+    <!-- Jib: two facets -->
+    <path d="M57 36 L57 86 L45 78 Z" fill="#a8dfff"/>
+    <path d="M57 36 L45 78 L31 86 Z" fill="#1aa2f2"/>
+    <path d="M31 86 L45 78 L57 86 Z" fill="#0378f2"/>
+    <!-- Hull -->
+    <path d="M26 90 L102 90 L92 102 L36 102 Z" fill="#eae6ff"/>
+    <path d="M26 90 L102 90 L97 96 L31 96 Z" fill="#ffffff"/>
+    <!-- Water -->
+    <path d="M0 106 L128 106 L128 128 L0 128 Z" fill="#0378f2" fill-opacity=".55"/>
+    <!-- The sun's reflection -->
+    <path d="M60 106 L100 106 L86 114 Z" fill="#b0beff" fill-opacity=".55"/>
+    <path d="M70 116 L94 116 L84 121 Z" fill="#cc56ff" fill-opacity=".45"/>
+  </g>
+</svg>

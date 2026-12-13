@@ -1,3 +1,5 @@
+<p align="center"><img src="web/public/logo.svg" alt="Marina logo" width="120"></p>
+
 # Marina
 
 **Scheduled, encrypted backups of Docker volumes and databases to any S3 bucket. Configured in one YAML file.**
