@@ -14,7 +14,7 @@ end-to-end encryption. In addition, Marina supports custom Docker image backends
 ## Features
 
 - **Config-driven**: Define all backup targets in config.yml with YAML syntax
-- **S3-native**: Backs up directly to any S3-compatible bucket (AWS, Hetzner, DigitalOcean Spaces, MinIO, ...) with no third-party backup tool involved
+- **S3-native**: Backs up directly to any S3-compatible bucket (AWS, Hetzner, DigitalOcean Spaces, self-hosted S3 gateways, ...) with no third-party backup tool involved
 - **Optional end-to-end encryption**: Password-based encryption ([age](https://age-encryption.org/)) applied before upload; omit it to store archives unencrypted
 - **Restore**: [`marinactl`](#restoring-a-backup) lists and restores snapshots straight from the bucket
 - **Custom backup backends**: Use custom Docker images for destinations other than S3
@@ -81,7 +81,7 @@ peers:
   - http://marina-node3:8080
 ```
 
-See [config.example.yml](config.example.yml) for more examples, including MinIO and additional target options.
+See [config.example.yml](config.example.yml) for more examples, including a self-hosted S3-compatible server and additional target options.
 
 ### 2. Set up your docker-compose.yml
 
@@ -358,7 +358,7 @@ See [config.example.yml](config.example.yml) for a complete configuration exampl
 
 - Docker 20.10 or later
 - Docker Compose v2 (optional, for easier deployment)
-- An S3-compatible bucket (AWS, Hetzner, DigitalOcean Spaces, MinIO, ...) that already exists
+- An S3-compatible bucket (AWS, Hetzner, DigitalOcean Spaces, self-hosted S3 gateways, ...) that already exists
 
 ## Development
 

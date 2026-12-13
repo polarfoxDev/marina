@@ -18,35 +18,44 @@ import (
 	"github.com/polarfoxDev/marina/internal/model"
 )
 
-// startMinio launches a throwaway MinIO container for the duration of the
-// test and returns its endpoint (host:port) plus root credentials. Tests
-// that need it skip cleanly if the docker CLI isn't available, rather than
-// failing -- these are the only backend tests that touch a real (if local)
-// object store.
-func startMinio(t *testing.T) (endpoint, accessKey, secretKey string) {
+// s3TestImage is the S3-compatible server the backend tests run against.
+const s3TestImage = "versity/versitygw:latest"
+
+// startS3Server launches a throwaway Versity S3 Gateway container (serving a
+// plain directory over the S3 API, the same server the integration tests
+// use) for the duration of the test and returns its endpoint (host:port)
+// plus root credentials. Tests skip cleanly when no docker daemon is
+// reachable -- e.g. inside the Dockerfile's test stage -- but fail if docker
+// works and the server still can't be started, so a broken setup can't make
+// CI quietly skip them.
+func startS3Server(t *testing.T) (endpoint, accessKey, secretKey string) {
 	t.Helper()
 
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available, skipping S3Backend integration test")
 	}
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		t.Skipf("docker daemon not reachable, skipping S3Backend integration test: %v", err)
+	}
 
-	accessKey = "minioadmin"
-	secretKey = "minioadmin"
+	accessKey = "s3testaccess"
+	secretKey = "s3testsecret"
 	containerName := fmt.Sprintf("marina-s3-test-%d", time.Now().UnixNano())
 
 	cmd := exec.Command("docker", "run", "-d", "--rm",
-		"-P", // publish all exposed ports to random host ports
-		"-e", "MINIO_ROOT_USER="+accessKey,
-		"-e", "MINIO_ROOT_PASSWORD="+secretKey,
+		"-p", "127.0.0.1::9000", // random free host port
+		"-v", "/data", // anonymous volume, removed with the container
+		"-e", "ROOT_ACCESS_KEY="+accessKey,
+		"-e", "ROOT_SECRET_KEY="+secretKey,
 		"--name", containerName,
-		"minio/minio", "server", "/data")
+		s3TestImage, "--port", ":9000", "posix", "/data")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Skipf("failed to start minio container (docker not usable here?): %v\n%s", err, out)
+		t.Fatalf("failed to start S3 test server (%s): %v\n%s", s3TestImage, err, out)
 	}
 
 	t.Cleanup(func() {
-		_ = exec.Command("docker", "rm", "-f", containerName).Run()
+		_ = exec.Command("docker", "rm", "-f", "-v", containerName).Run()
 	})
 
 	portOut, err := exec.Command("docker", "port", containerName, "9000/tcp").Output()
@@ -59,7 +68,7 @@ func startMinio(t *testing.T) (endpoint, accessKey, secretKey string) {
 	hostPort := parts[len(parts)-1]
 	endpoint = "127.0.0.1:" + hostPort
 
-	// Wait for MinIO to become reachable.
+	// Wait for the gateway to become reachable.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		cli, err := minio.New(endpoint, &minio.Options{
@@ -72,7 +81,8 @@ func startMinio(t *testing.T) (endpoint, accessKey, secretKey string) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("minio did not become ready in time")
+			logs, _ := exec.Command("docker", "logs", containerName).CombinedOutput()
+			t.Fatalf("S3 test server did not become ready in time\n%s", logs)
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
@@ -82,14 +92,14 @@ func startMinio(t *testing.T) (endpoint, accessKey, secretKey string) {
 
 func newTestS3Backend(t *testing.T, bucket, password string) *S3Backend {
 	t.Helper()
-	endpoint, accessKey, secretKey := startMinio(t)
+	endpoint, accessKey, secretKey := startS3Server(t)
 
 	rawCli, err := minio.New(endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
 		Secure: false,
 	})
 	if err != nil {
-		t.Fatalf("create raw minio client: %v", err)
+		t.Fatalf("create raw S3 client: %v", err)
 	}
 	if err := rawCli.MakeBucket(context.Background(), bucket, minio.MakeBucketOptions{}); err != nil {
 		t.Fatalf("create bucket: %v", err)
@@ -125,7 +135,7 @@ func TestS3Backend_InterfaceCompliance(t *testing.T) {
 }
 
 func TestS3Backend_InitFailsOnMissingBucket(t *testing.T) {
-	endpoint, accessKey, secretKey := startMinio(t)
+	endpoint, accessKey, secretKey := startS3Server(t)
 	b := &S3Backend{
 		ID:              "test",
 		Endpoint:        endpoint,

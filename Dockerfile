@@ -15,10 +15,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 COPY . .
 
 # Run unit tests. Build will fail if tests fail.
-# Some backend tests exercise a real S3 API (via a throwaway MinIO
-# container) and skip themselves when the docker CLI isn't reachable from
+# Some backend tests exercise a real S3 API (via a throwaway Versity S3
+# Gateway container) and skip themselves when docker isn't reachable from
 # inside this build stage -- which it isn't, so they no-op here and run for
-# real in the integration-tests CI job instead.
+# real in the unit-tests CI job, where docker is available.
 FROM base AS test
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

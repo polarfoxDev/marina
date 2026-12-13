@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- MinIO is no longer used anywhere: the S3 backend tests now run against the Versity S3 Gateway
+  (like the integration tests already did), and the docs and `config.example.yml` no longer name
+  MinIO as an example S3 server. The `minio-go` client library is still used to talk to S3
 - Redis is no longer listed as a supported database in the docs -- it never was: there is no
   Redis dump support, and such targets always failed with "unsupported db kind"
 
@@ -51,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sleep 300`, killing the copy) and, because of the above, uploaded truncated without an error
 - Volume paths with spaces or quotes no longer break the copy command
 - Command output in logs no longer contains Docker stream framing bytes
+- The S3 backend tests no longer skip silently when their test server can't be started (with
+  MinIO's images no longer pullable, they were being skipped in CI); they now only skip when no
+  docker daemon is reachable
 - Hooks with `image:` no longer intermittently fail with "no such container" after succeeding
 - On `docker stop`, the manager now cancels running backups and restarts any containers they
   stopped (`stopAttached`) before exiting. Previously it was killed mid-backup and those containers

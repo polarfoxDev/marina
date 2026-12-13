@@ -42,7 +42,7 @@ type S3Config struct {
 	AccessKeyID     string `yaml:"accessKeyId"`
 	SecretAccessKey string `yaml:"secretAccessKey"`
 	UseSSL          *bool  `yaml:"useSSL,omitempty"`         // default true
-	ForcePathStyle  bool   `yaml:"forcePathStyle,omitempty"` // default false; set true for MinIO and most non-AWS S3-compatible services
+	ForcePathStyle  bool   `yaml:"forcePathStyle,omitempty"` // default false; set true for self-hosted and most non-AWS S3-compatible services
 }
 
 // EncryptionConfig configures optional end-to-end encryption of backup
