@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/moby/moby/client"
 
@@ -73,6 +74,8 @@ func (r *Runner) stageVolume(ctx context.Context, instanceID, timestamp string, 
 
 			jobLogger.Info("stopping container %s", ctr)
 			if err := docker.StopContainer(ctx, r.Docker, ctr); err != nil {
+				// Earlier containers in this loop are already stopped
+				r.restartContainers(ctx, stoppedContainers, jobLogger)
 				return nil, nil, fmt.Errorf("stop container: %w", err)
 			}
 			stoppedContainers = append(stoppedContainers, ctr)
@@ -84,9 +87,7 @@ func (r *Runner) stageVolume(ctx context.Context, instanceID, timestamp string, 
 	stagedPaths, err := docker.CopyVolumeToStaging(ctx, r.Docker, r.HostBackupPath, instanceID, timestamp, target.Name, target.Paths, jobLogger)
 	if err != nil {
 		// Restart stopped containers before returning error
-		for _, ctr := range stoppedContainers {
-			_ = docker.StartContainer(ctx, r.Docker, ctr)
-		}
+		r.restartContainers(ctx, stoppedContainers, jobLogger)
 		return nil, nil, err
 	}
 
@@ -115,10 +116,7 @@ func (r *Runner) stageVolume(ctx context.Context, instanceID, timestamp string, 
 		}
 
 		// Restart stopped containers
-		for _, ctr := range stoppedContainers {
-			jobLogger.Info("restarting container %s", ctr)
-			_ = docker.StartContainer(ctx, r.Docker, ctr)
-		}
+		r.restartContainers(ctx, stoppedContainers, jobLogger)
 	}
 
 	// Validate staged files have content
@@ -130,4 +128,27 @@ func (r *Runner) stageVolume(ctx context.Context, instanceID, timestamp string, 
 	}
 
 	return stagedPaths, cleanup, nil
+}
+
+// restartContainers starts containers a backup stopped. It deliberately does
+// not use the backup's own context: when that is cancelled (shutdown) or has
+// timed out, the containers must still come back up.
+func (r *Runner) restartContainers(ctx context.Context, ids []string, jobLogger *logging.JobLogger) {
+	if len(ids) == 0 {
+		return
+	}
+	restartCtx, cancel := cleanupContext(ctx)
+	defer cancel()
+	for _, ctr := range ids {
+		jobLogger.Info("restarting container %s", ctr)
+		if err := docker.StartContainer(restartCtx, r.Docker, ctr); err != nil {
+			jobLogger.Error("failed to restart container %s: %v (start it manually)", ctr, err)
+		}
+	}
+}
+
+// cleanupContext returns a context for cleanup work that keeps ctx's values
+// but not its cancellation or deadline.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 }

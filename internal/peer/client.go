@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -223,36 +224,96 @@ func (c *Client) fetchSchedulesFromPeer(ctx context.Context, peerURL string) Pee
 	return result
 }
 
-// fetchNodeName attempts to get the node name from the peer's health/info endpoint
+// fetchNodeName attempts to get the node name from the peer's info endpoint
 func (c *Client) fetchNodeName(ctx context.Context, peerURL string) string {
-	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	url := fmt.Sprintf("%s/api/info", peerURL)
-	req, err := http.NewRequestWithContext(reqCtx, "GET", url, nil)
+	info, err := c.FetchNodeInfo(ctx, peerURL)
 	if err != nil {
 		return ""
 	}
+	return info.NodeName
+}
 
+// NodeInfo is what a node reports about itself on /api/info.
+type NodeInfo struct {
+	NodeName string `json:"nodeName"`
+	Version  string `json:"version"`
+}
+
+// FetchNodeInfo asks a peer for its name and Marina version. An error means
+// the peer could not be reached or refused the request.
+func (c *Client) FetchNodeInfo(ctx context.Context, peerURL string) (NodeInfo, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, "GET", peerURL+"/api/info", nil)
+	if err != nil {
+		return NodeInfo{}, fmt.Errorf("create request: %w", err)
+	}
 	c.addAuthHeader(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return ""
+		// Drop the "Get <url>:" prefix; the overview already shows the URL.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return NodeInfo{}, fmt.Errorf("unreachable: %w", err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return ""
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		// The cached token may have expired; drop it so the next call logs in again.
+		c.tokensMu.Lock()
+		delete(c.tokens, req.URL.Scheme+"://"+req.URL.Host)
+		c.tokensMu.Unlock()
+		return NodeInfo{}, fmt.Errorf("authentication failed (is authPassword the same on all nodes?)")
+	case resp.StatusCode != http.StatusOK:
+		return NodeInfo{}, fmt.Errorf("unexpected status: %d", resp.StatusCode)
 	}
 
-	var info struct {
-		NodeName string `json:"nodeName"`
-	}
+	var info NodeInfo
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
-		return ""
+		return NodeInfo{}, fmt.Errorf("decode response: %w", err)
 	}
+	return info, nil
+}
 
-	return info.NodeName
+// PeerOverview is one peer's entry in the mesh overview.
+type PeerOverview struct {
+	NodeURL   string
+	Info      NodeInfo
+	Online    bool // the peer answered /api/info
+	Schedules []*model.InstanceBackupScheduleView
+	Error     error // why the peer is offline, or why its schedules are missing
+}
+
+// FetchOverview collects name, version and backup schedules from every peer
+// concurrently. Unlike the dashboard fetches it ignores the failure backoff:
+// the overview exists to show which peers are currently down.
+func (c *Client) FetchOverview(ctx context.Context) []PeerOverview {
+	results := make([]PeerOverview, len(c.peers))
+	var wg sync.WaitGroup
+	for i, peerURL := range c.peers {
+		wg.Add(1)
+		go func(idx int, peerURL string) {
+			defer wg.Done()
+			res := PeerOverview{NodeURL: peerURL}
+			info, err := c.FetchNodeInfo(ctx, peerURL)
+			if err != nil {
+				res.Error = err
+				results[idx] = res
+				return
+			}
+			res.Online = true
+			res.Info = info
+			sched := c.fetchSchedulesFromPeer(ctx, peerURL)
+			res.Schedules, res.Error = sched.Schedules, sched.Error
+			results[idx] = res
+		}(i, peerURL)
+	}
+	wg.Wait()
+	return results
 }
 
 // PeerJobStatuses represents job statuses from a specific peer node

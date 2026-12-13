@@ -1,9 +1,8 @@
 services:
   # S3-compatible destination for the integration tests: Versity S3 Gateway
-  # serving a plain directory over the S3 API. (MinIO's images are no longer
-  # pullable from Docker Hub or quay.io.) container_name is set explicitly so
-  # the mesh stack (a separate compose project on the same external network)
-  # can reach it by a stable hostname.
+  # serving a plain directory over the S3 API. container_name is set
+  # explicitly so the mesh stack (a separate compose project on the same
+  # external network) can reach it by a stable hostname.
   s3:
     image: versity/versitygw:latest
     container_name: marina-it-s3

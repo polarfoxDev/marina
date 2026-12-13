@@ -1,6 +1,6 @@
 ---
 name: changelog-release
-description: Cut a new Marina release - bump VERSION, add a CHANGELOG.md entry, and update the comparison links at the bottom of the file. Use whenever the user asks to "update the changelog", "bump the version", "prepare a release", or similar, or whenever a commit is about to bump VERSION.
+description: Cut a new Marina release - bump VERSION (and web/package.json to match), add a CHANGELOG.md entry, and update the comparison links at the bottom of the file. Use whenever the user asks to "update the changelog", "bump the version", "prepare a release", or similar, or whenever a commit is about to bump VERSION.
 ---
 
 # Changelog / release checklist
@@ -18,13 +18,22 @@ Do these steps **in order**, every time:
    it. If there is content there, fold it into the new version's section
    instead of duplicating it.
 
-2. **Pick the version number.** This project is pre-1.0 and follows semver
-   loosely:
-   - Dependency-only bumps, non-breaking fixes, small additive features →
-     bump **minor** (`0.11.0` → `0.12.0`). This has been the convention even
-     for changes as small as "updated dependencies" (see `0.10.0`).
-   - Breaking config/API changes → still bump **minor** pre-1.0, but mark
-     every breaking bullet with **Breaking** (see `0.11.0` for the pattern).
+2. **Pick the version number.** Follow semver strictly from 1.0.0 on:
+   - **Patch** (`1.2.3` → `1.2.4`): bug fixes and dependency updates with no
+     change in behaviour or configuration.
+   - **Minor** (`1.2.3` → `1.3.0`): new, backwards-compatible features
+     (new config options with safe defaults, new API endpoints or fields,
+     new `marinactl` commands).
+   - **Major** (`1.2.3` → `2.0.0`): anything that breaks an existing setup --
+     the config schema (renamed/removed keys, stricter validation that
+     rejects configs that used to load), the archive format in the bucket
+     (layout, manifest schema, naming), the REST API, or `marinactl`'s
+     commands and flags. Mark every breaking bullet with **Breaking** (see
+     `0.11.0` for the pattern) and say what users have to change. Ask the
+     user before cutting a major release rather than deciding on your own.
+   - When in doubt between two levels, ask rather than guess.
+   - Before 1.0.0 (versions `0.x`) the convention was looser: everything,
+     breaking changes included, bumped **minor**. That no longer applies.
    - Pure docs/CI tweaks with no user-facing change generally don't warrant
      a release at all — ask before bumping VERSION for those.
    - Get the current version from `VERSION` (not just the latest git tag —
@@ -32,7 +41,10 @@ Do these steps **in order**, every time:
      workflow reads).
 
 3. **Update `VERSION`** to the new number (bare number, no `v` prefix, no
-   trailing content beyond the version and a newline).
+   trailing content beyond the version and a newline), **and set the same
+   number as `"version"` in `web/package.json`**. The web UI shows that
+   version in its header, and `internal/version/version_test.go` fails if
+   the two differ.
 
 4. **Add the new `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`**,
    directly under `## [Unreleased]`, using today's actual date. Follow Keep a
@@ -55,9 +67,11 @@ Do these steps **in order**, every time:
    version has both a body section above and a link line below before
    moving on.
 
-6. **Verify before committing**: re-read the full diff of `VERSION` and
-   `CHANGELOG.md` together. The version number in `VERSION`, the heading in
-   `CHANGELOG.md`, and the new link line must all agree exactly (same
+6. **Verify before committing**: re-read the full diff of `VERSION`,
+   `web/package.json` and `CHANGELOG.md` together, and run
+   `go test ./internal/version/`. The version number in `VERSION`, in
+   `web/package.json`, the heading in `CHANGELOG.md`, and the new link line
+   must all agree exactly (same
    number, no `v` mismatches).
 
 7. **Check `git status`/`git fetch` before committing or amending anything**

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Marina">
+  <!-- Marina's mark, in the style of polarnight.eu: a faceted sailboat on
+       the water, on a night-blue tile. -->
+  <defs>
+    <linearGradient id="marina-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14306b"/>
+      <stop offset="1" stop-color="#041536"/>
+    </linearGradient>
+    <clipPath id="marina-clip">
+      <rect x="4" y="4" width="120" height="120" rx="30"/>
+    </clipPath>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#marina-tile)"/>
+  <!-- Mast -->
+  <path d="M62 27 L64 29 L63 89 L61 89 Z" fill="#d0d6ff"/>
+  <!-- Main sail: three facets -->
+  <path d="M65 28 L65 86 L79 68 Z" fill="#1aa2f2"/>
+  <path d="M65 28 L79 68 L100 86 Z" fill="#a8dfff"/>
+  <path d="M65 86 L79 68 L100 86 Z" fill="#0378f2"/>
+  <!-- Jib: three facets -->
+  <path d="M59 36 L50 70 L59 86 Z" fill="#a8dfff"/>
+  <path d="M59 36 L30 86 L50 70 Z" fill="#1aa2f2"/>
+  <path d="M30 86 L50 70 L59 86 Z" fill="#0378f2"/>
+  <!-- Hull: deck, violet accent stripe, side -->
+  <path d="M22 89 L106 89 L101 95 L27 95 Z" fill="#eae6ff"/>
+  <path d="M27 95 L101 95 L99.5 97 L28.5 97 Z" fill="#cc56ff"/>
+  <path d="M28.5 97 L99.5 97 L92 106 L36 106 Z" fill="#b0beff"/>
+  <!-- Water, with the hull sitting in it -->
+  <g clip-path="url(#marina-clip)">
+    <rect x="0" y="100" width="128" height="28" fill="#0563cc"/>
+  </g>
+</svg>

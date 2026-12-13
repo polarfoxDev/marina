@@ -3,6 +3,8 @@ import type {
   InstanceBackupSchedule,
   JobStatus,
   LogEntry,
+  MeshOverview,
+  NodeInfo,
   SystemLogEntry,
 } from "./types";
 
@@ -73,6 +75,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 export const api = {
   async health(): Promise<HealthResponse> {
     return fetchJson<HealthResponse>(`${API_BASE}/health`);
+  },
+
+  async getInfo(): Promise<NodeInfo> {
+    return fetchJson<NodeInfo>(`${API_BASE}/info`);
+  },
+
+  async getMesh(): Promise<MeshOverview> {
+    return fetchJson<MeshOverview>(`${API_BASE}/mesh`);
   },
 
   async getSchedules(): Promise<InstanceBackupSchedule[]> {

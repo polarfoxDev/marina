@@ -1,12 +1,19 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/polarfoxDev/marina/internal/helpers"
 	"github.com/polarfoxDev/marina/internal/model"
 	"gopkg.in/yaml.v3"
 )
@@ -35,7 +42,7 @@ type S3Config struct {
 	AccessKeyID     string `yaml:"accessKeyId"`
 	SecretAccessKey string `yaml:"secretAccessKey"`
 	UseSSL          *bool  `yaml:"useSSL,omitempty"`         // default true
-	ForcePathStyle  bool   `yaml:"forcePathStyle,omitempty"` // default false; set true for MinIO and most non-AWS S3-compatible services
+	ForcePathStyle  bool   `yaml:"forcePathStyle,omitempty"` // default false; set true for self-hosted and most non-AWS S3-compatible services
 }
 
 // EncryptionConfig configures optional end-to-end encryption of backup
@@ -65,12 +72,13 @@ type TargetConfig struct {
 	DB           string   `yaml:"db,omitempty"`           // Container name for database (mutually exclusive with Volume)
 	Paths        []string `yaml:"paths,omitempty"`        // Paths to backup (for volumes, default: ["/"])
 	StopAttached *bool    `yaml:"stopAttached,omitempty"` // Stop containers using volume (for volumes)
-	DBKind       string   `yaml:"dbKind,omitempty"`       // Database type: postgres, mysql, mariadb, mongo, redis (auto-detected if not provided)
+	DBKind       string   `yaml:"dbKind,omitempty"`       // Database type: postgres, mysql, mariadb, mongo (auto-detected if not provided)
 	DumpArgs     []string `yaml:"dumpArgs,omitempty"`     // Arguments for database dump command
 }
 
 // Load reads and parses the config file, expanding environment variables
-// and validating the result.
+// and validating the result. Unknown keys are rejected, so a misspelled
+// option (e.g. "stopattached") fails loudly instead of being ignored.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -78,27 +86,47 @@ func Load(path string) (*Config, error) {
 	}
 
 	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
 	expandEnvInPlace(&cfg)
 
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid config: %w", err)
+		return nil, fmt.Errorf("invalid config:\n%w", err)
 	}
 
 	return &cfg, nil
 }
 
-// Validate checks the config for the mistakes that would otherwise only
-// surface as a confusing runtime error: a destination that's neither S3 nor
-// a custom image (or is both), an S3 destination missing required fields, a
-// malformed timeout, or a duplicate/missing instance id.
+// nameRe matches the names Marina uses in staging paths and S3 object keys
+// (instance ids, volume and container names). It is Docker's own rule for
+// volume and container names, and keeps "/" and ".." out of those paths.
+var nameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+// SupportedDBKinds lists the database types Marina can dump.
+var SupportedDBKinds = []string{"postgres", "mysql", "mariadb", "mongo"}
+
+// Validate checks the config for mistakes that would otherwise only surface
+// at backup time -- or not at all. It reports every problem it finds, not
+// just the first.
 func (c *Config) Validate() error {
-	if c.Timeout != "" {
-		if _, err := time.ParseDuration(c.Timeout); err != nil {
-			return fmt.Errorf("global timeout %q: %w", c.Timeout, err)
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf(format, args...))
+	}
+
+	if err := validateTimeout(c.Timeout); err != nil {
+		add("global timeout: %v", err)
+	}
+	if err := helpers.ValidateRetention(c.Retention); err != nil {
+		add("global retention: %v", err)
+	}
+	for _, p := range c.Peers {
+		if err := validatePeerURL(p); err != nil {
+			add("peers: %v", err)
 		}
 	}
 
@@ -106,58 +134,165 @@ func (c *Config) Validate() error {
 	for i := range c.Instances {
 		inst := &c.Instances[i]
 
-		if inst.ID == "" {
-			return fmt.Errorf("instance #%d: id is required", i+1)
-		}
-		if seenIDs[inst.ID] {
-			return fmt.Errorf("instance %q: duplicate id", inst.ID)
+		label := fmt.Sprintf("instance %q", inst.ID)
+		switch {
+		case inst.ID == "":
+			label = fmt.Sprintf("instance #%d", i+1)
+			add("%s: id is required", label)
+		case !nameRe.MatchString(inst.ID):
+			add("%s: id may only contain letters, digits, '_', '.' and '-' and must start with a letter or digit", label)
+		case seenIDs[inst.ID]:
+			add("%s: duplicate id", label)
 		}
 		seenIDs[inst.ID] = true
 
 		hasS3 := inst.S3 != nil
 		hasCustomImage := inst.CustomImage != ""
 		if hasS3 && hasCustomImage {
-			return fmt.Errorf("instance %q: cannot specify both 's3' and 'customImage'", inst.ID)
+			add("%s: cannot specify both 's3' and 'customImage'", label)
 		}
 		if !hasS3 && !hasCustomImage {
-			return fmt.Errorf("instance %q: must specify either 's3' or 'customImage'", inst.ID)
+			add("%s: must specify either 's3' or 'customImage'", label)
 		}
 
 		if hasS3 {
 			if inst.S3.Endpoint == "" {
-				return fmt.Errorf("instance %q: s3.endpoint is required", inst.ID)
+				add("%s: s3.endpoint is required", label)
+			} else if strings.Contains(inst.S3.Endpoint, "://") || strings.Contains(inst.S3.Endpoint, "/") {
+				add("%s: s3.endpoint must be host[:port] without scheme or path (use s3.useSSL to choose http/https), got %q", label, inst.S3.Endpoint)
 			}
 			if inst.S3.Bucket == "" {
-				return fmt.Errorf("instance %q: s3.bucket is required", inst.ID)
+				add("%s: s3.bucket is required", label)
 			}
 			if inst.S3.AccessKeyID == "" {
-				return fmt.Errorf("instance %q: s3.accessKeyId is required", inst.ID)
+				add("%s: s3.accessKeyId is required", label)
 			}
 			if inst.S3.SecretAccessKey == "" {
-				return fmt.Errorf("instance %q: s3.secretAccessKey is required", inst.ID)
-			}
-		} else if inst.Encryption != nil {
-			return fmt.Errorf("instance %q: encryption is only supported for s3 destinations", inst.ID)
-		}
-
-		if inst.Timeout != "" {
-			if _, err := time.ParseDuration(inst.Timeout); err != nil {
-				return fmt.Errorf("instance %q: timeout %q: %w", inst.ID, inst.Timeout, err)
+				add("%s: s3.secretAccessKey is required", label)
 			}
 		}
+		if !hasS3 && inst.Encryption != nil {
+			add("%s: encryption is only supported for s3 destinations", label)
+		}
+		if hasS3 && len(inst.Env) > 0 {
+			add("%s: env is only used by customImage destinations", label)
+		}
+		if inst.Encryption != nil && inst.Encryption.Password == "" {
+			add("%s: encryption.password is empty (if it comes from an environment variable, check that it is set; omit the encryption block to store archives unencrypted)", label)
+		}
 
+		if inst.Schedule == "" {
+			add("%s: schedule is required", label)
+		} else if err := helpers.ValidateCron(inst.Schedule); err != nil {
+			add("%s: schedule: %v", label, err)
+		}
+		if err := validateTimeout(inst.Timeout); err != nil {
+			add("%s: timeout: %v", label, err)
+		}
+		if err := helpers.ValidateRetention(inst.Retention); err != nil {
+			add("%s: %v", label, err)
+		}
+
+		if len(inst.Targets) == 0 {
+			add("%s: at least one target is required", label)
+		}
+		seenTargets := make(map[string]bool, len(inst.Targets))
 		for j, target := range inst.Targets {
+			tlabel := fmt.Sprintf("%s target #%d", label, j+1)
 			hasVolume := target.Volume != ""
 			hasDB := target.DB != ""
-			if hasVolume && hasDB {
-				return fmt.Errorf("instance %q target #%d: cannot specify both 'volume' and 'db' in the same target", inst.ID, j+1)
+			switch {
+			case hasVolume && hasDB:
+				add("%s: cannot specify both 'volume' and 'db' in the same target", tlabel)
+				continue
+			case !hasVolume && !hasDB:
+				add("%s: must specify either 'volume' or 'db' (if it comes from an environment variable, check that it is set)", tlabel)
+				continue
 			}
-			if !hasVolume && !hasDB {
-				return fmt.Errorf("instance %q target #%d: must specify either 'volume' or 'db'", inst.ID, j+1)
+
+			kind, name := "volume", target.Volume
+			if hasDB {
+				kind, name = "db", target.DB
+			}
+			tlabel = fmt.Sprintf("%s target %s:%s", label, kind, name)
+			if !nameRe.MatchString(name) {
+				add("%s: %s name may only contain letters, digits, '_', '.' and '-' and must start with a letter or digit", tlabel, kind)
+			}
+			if seenTargets[kind+":"+name] {
+				add("%s: duplicate target", tlabel)
+			}
+			seenTargets[kind+":"+name] = true
+
+			if hasVolume {
+				if target.DBKind != "" || len(target.DumpArgs) > 0 {
+					add("%s: dbKind and dumpArgs only apply to db targets", tlabel)
+				}
+				for _, p := range target.Paths {
+					if p == "" {
+						add("%s: paths must not contain empty entries", tlabel)
+					} else if slices.Contains(strings.Split(p, "/"), "..") {
+						add("%s: path %q must not contain '..'", tlabel, p)
+					}
+				}
+			} else {
+				if len(target.Paths) > 0 || target.StopAttached != nil {
+					add("%s: paths and stopAttached only apply to volume targets", tlabel)
+				}
+				if target.DBKind != "" && !slices.Contains(SupportedDBKinds, strings.ToLower(target.DBKind)) {
+					add("%s: unsupported dbKind %q (supported: %s)", tlabel, target.DBKind, strings.Join(SupportedDBKinds, ", "))
+				}
+			}
+		}
+
+		for j, hook := range inst.BeforeBackup {
+			if err := validateHook(hook); err != nil {
+				add("%s beforeBackup #%d: %v", label, j+1, err)
+			}
+		}
+		for j, hook := range inst.AfterBackup {
+			if err := validateHook(hook); err != nil {
+				add("%s afterBackup #%d: %v", label, j+1, err)
 			}
 		}
 	}
 
+	return errors.Join(errs...)
+}
+
+func validateTimeout(s string) error {
+	if s == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return fmt.Errorf("%q is not a duration (e.g. \"30s\", \"10m\", \"1h\")", s)
+	}
+	if d <= 0 {
+		return fmt.Errorf("%q must be positive", s)
+	}
+	return nil
+}
+
+func validatePeerURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%q is not an http(s) URL like http://marina-node2:8080", s)
+	}
+	if u.Path != "" && u.Path != "/" || u.RawQuery != "" {
+		return fmt.Errorf("%q must not contain a path or query", s)
+	}
+	return nil
+}
+
+func validateHook(h model.HookCommand) error {
+	switch {
+	case h.Container != "" && h.Image != "":
+		return fmt.Errorf("cannot specify both 'container' and 'image'")
+	case h.Container == "" && h.Image == "":
+		return fmt.Errorf("must specify either 'container' or 'image'")
+	case strings.TrimSpace(h.Command) == "":
+		return fmt.Errorf("command is required")
+	}
 	return nil
 }
 

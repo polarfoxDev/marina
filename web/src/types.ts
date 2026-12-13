@@ -67,3 +67,23 @@ export interface HealthResponse {
   status: string;
   time: string;
 }
+
+export interface NodeInfo {
+  nodeName: string;
+  version: string;
+  peerCount: number;
+}
+
+export interface MeshNode {
+  nodeName: string;
+  nodeUrl?: string; // absent for this node
+  local: boolean;
+  online: boolean;
+  version?: string;
+  error?: string;
+  instances: InstanceBackupSchedule[];
+}
+
+export interface MeshOverview {
+  nodes: MeshNode[];
+}

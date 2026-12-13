@@ -3,7 +3,10 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/polarfoxDev/marina/internal/model"
 )
 
 func writeTempConfig(t *testing.T, content string) string {
@@ -517,5 +520,116 @@ func TestValidate_AcceptsValidS3Config(t *testing.T) {
 	}}}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// Every config shipped in the repo must pass the strict validation, so the
+// examples users copy from never fail to load.
+func TestLoad_RepoExampleConfigs(t *testing.T) {
+	t.Setenv("DO_SPACES_KEY", "key")
+	t.Setenv("DO_SPACES_SECRET", "secret")
+	t.Setenv("BACKUP_VOLUME", "app-data")
+	t.Setenv("NODE_NAME", "node")
+	t.Setenv("MARINA_AUTH_PASSWORD", "pw")
+
+	for _, rel := range []string{
+		"../../config.example.yml",
+		"../../examples/custom-backup-image/config.yml",
+		"../../examples/quickstart/config.yml",
+		"../../tests/integration/config.yml",
+		"../../tests/integration/mesh/config.yml",
+	} {
+		t.Run(rel, func(t *testing.T) {
+			if _, err := Load(rel); err != nil {
+				t.Fatalf("Load(%s): %v", rel, err)
+			}
+		})
+	}
+}
+
+func TestLoad_RejectsUnknownKeys(t *testing.T) {
+	cfgYAML := `
+instances:
+  - id: test
+    customImage: image:latest
+    schedule: "0 2 * * *"
+    targets:
+      - volume: data
+        stopattached: true
+`
+	_, err := Load(writeTempConfig(t, cfgYAML))
+	if err == nil || !strings.Contains(err.Error(), "stopattached") {
+		t.Fatalf("expected error naming the unknown key, got %v", err)
+	}
+}
+
+func TestValidate_StrictChecks(t *testing.T) {
+	valid := func() BackupInstance {
+		return BackupInstance{
+			ID:       "test",
+			S3:       &S3Config{Endpoint: "s3.example.com", Bucket: "b", AccessKeyID: "k", SecretAccessKey: "s"},
+			Schedule: "0 2 * * *",
+			Targets:  []TargetConfig{{Volume: "data"}},
+		}
+	}
+	if err := (&Config{Instances: []BackupInstance{valid()}}).Validate(); err != nil {
+		t.Fatalf("baseline config should be valid: %v", err)
+	}
+
+	yes := true
+	cases := map[string]func(c *Config, i *BackupInstance){
+		"bad cron":              func(c *Config, i *BackupInstance) { i.Schedule = "0 2 * *" },
+		"missing schedule":      func(c *Config, i *BackupInstance) { i.Schedule = "" },
+		"bad retention":         func(c *Config, i *BackupInstance) { i.Retention = "4w:7d" },
+		"bad global retention":  func(c *Config, i *BackupInstance) { c.Retention = "7 days" },
+		"zero retention":        func(c *Config, i *BackupInstance) { i.Retention = "0:0:0" },
+		"negative timeout":      func(c *Config, i *BackupInstance) { i.Timeout = "-5m" },
+		"no targets":            func(c *Config, i *BackupInstance) { i.Targets = nil },
+		"id with slash":         func(c *Config, i *BackupInstance) { i.ID = "a/b" },
+		"id dot-dot":            func(c *Config, i *BackupInstance) { i.ID = ".." },
+		"volume name traversal": func(c *Config, i *BackupInstance) { i.Targets = []TargetConfig{{Volume: "../etc"}} },
+		"volume path traversal": func(c *Config, i *BackupInstance) {
+			i.Targets = []TargetConfig{{Volume: "data", Paths: []string{"/../etc"}}}
+		},
+		"duplicate target": func(c *Config, i *BackupInstance) { i.Targets = append(i.Targets, TargetConfig{Volume: "data"}) },
+		"redis dbKind":     func(c *Config, i *BackupInstance) { i.Targets = []TargetConfig{{DB: "cache", DBKind: "redis"}} },
+		"dumpArgs on volume": func(c *Config, i *BackupInstance) {
+			i.Targets = []TargetConfig{{Volume: "data", DumpArgs: []string{"-x"}}}
+		},
+		"stopAttached on db":   func(c *Config, i *BackupInstance) { i.Targets = []TargetConfig{{DB: "pg", StopAttached: &yes}} },
+		"endpoint with scheme": func(c *Config, i *BackupInstance) { i.S3.Endpoint = "https://s3.example.com" },
+		"empty encryption pw":  func(c *Config, i *BackupInstance) { i.Encryption = &EncryptionConfig{} },
+		"env on s3":            func(c *Config, i *BackupInstance) { i.Env = map[string]string{"A": "b"} },
+		"hook without target":  func(c *Config, i *BackupInstance) { i.BeforeBackup = []model.HookCommand{{Command: "true"}} },
+		"hook with both targets": func(c *Config, i *BackupInstance) {
+			i.AfterBackup = []model.HookCommand{{Container: "a", Image: "b", Command: "true"}}
+		},
+		"hook without command": func(c *Config, i *BackupInstance) { i.AfterBackup = []model.HookCommand{{Container: "a"}} },
+		"peer without scheme":  func(c *Config, i *BackupInstance) { c.Peers = []string{"marina-node2:8080"} },
+		"peer with path":       func(c *Config, i *BackupInstance) { c.Peers = []string{"http://marina-node2:8080/api"} },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			inst := valid()
+			cfg := &Config{}
+			mutate(cfg, &inst)
+			cfg.Instances = []BackupInstance{inst}
+			if err := cfg.Validate(); err == nil {
+				t.Fatal("expected a validation error, got nil")
+			}
+		})
+	}
+}
+
+func TestValidate_ReportsAllProblems(t *testing.T) {
+	cfg := &Config{Instances: []BackupInstance{{ID: "test", CustomImage: "img", Schedule: "nope"}}}
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"schedule", "at least one target"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
 	}
 }

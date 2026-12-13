@@ -7,6 +7,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+First stable release. From here on Marina follows semantic versioning strictly.
+
+### Added
+
+- `next` Docker image, built from `develop` after its tests pass, for trying unreleased changes. It shows its version as e.g. `1.0.0-next.3f2a9c1`; no git tag or GitHub release is created
+- Marina logo, shown in the README, the web UI header, the login page and as favicon
+- Self-contained quickstart example (`examples/quickstart`): Marina, a local S3 server, a database and a volume, started with one `docker compose up`
+- README: overview of what Marina does and doesn't do, an architecture diagram (D2 source in `docs/diagrams`) and screenshots of the web UI
+- "Mesh" tab in the web UI, shown when `peers:` are configured: every node with its online status,
+  Marina version (highlighted if it differs from this node's) and its backup instances with their
+  targets and latest status. Backed by the new `GET /api/mesh` endpoint, which queries the peers
+  live; `GET /api/info` now also returns `peerCount`
+- The web UI header shows the Marina version. `web/package.json` now carries the app version
+  (it was a fixed `1.0.0`) and must be bumped together with `VERSION`; a unit test enforces this
+
+### Changed
+
+- **Breaking**: The config is now validated strictly at startup, and all problems are reported at
+  once. Configs that used to load may now be rejected:
+  - Unknown keys are an error (previously a misspelled option such as `stopattached` was silently
+    ignored)
+  - `schedule` must be a valid five-field cron expression and is required; instances without a
+    schedule used to be skipped silently
+  - Every instance needs at least one target (previously skipped silently)
+  - `retention` must be `daily:weekly:monthly` with matching units (e.g. `7d:4w:6m`, `10:5:1`).
+    Anything else, including `0:0:0`, used to fall back to the default policy without a warning
+  - Instance ids, volume names and container names may only contain letters, digits, `_`, `.`
+    and `-`; volume `paths` must not contain `..`
+  - `dbKind` must be one of `postgres`, `mysql`, `mariadb`, `mongo`; `paths`/`stopAttached` are
+    rejected on db targets and `dbKind`/`dumpArgs` on volume targets
+  - An `encryption` block with an empty password is an error (e.g. an unset environment
+    variable); previously the archives were then silently stored unencrypted
+  - `s3.endpoint` must not include a scheme or path; `env` is rejected on S3 instances
+  - Hooks need exactly one of `container`/`image` and a `command`
+  - Timeouts must be positive; `peers` must be `http(s)://host[:port]` URLs
+
+### Removed
+
+- MinIO is no longer used anywhere: the S3 backend tests now run against the Versity S3 Gateway
+  (like the integration tests already did), and the docs and `config.example.yml` no longer name
+  MinIO as an example S3 server. The `minio-go` client library is still used to talk to S3
+- Redis is no longer listed as a supported database in the docs -- it never was: there is no
+  Redis dump support, and such targets always failed with "unsupported db kind"
+
+### Security
+
+- `GET /api/logs/job/{id}?nodeUrl=` now only accepts peers listed in `peers:` (400 otherwise).
+  Previously any URL was accepted, and fetching from it logged in there with the auth password,
+  so a crafted link opened by a logged-in user could send the password to an arbitrary host
+- The API server now exits if the config can't be loaded, instead of continuing with an empty
+  config -- which silently disabled authentication
+
+### Fixed
+
+- Commands run inside containers (database dumps, volume copies, `beforeBackup`/`afterBackup`
+  hooks with `container:`) now fail when they exit non-zero. Previously the exit code was ignored:
+  a failed hook counted as successful, and a dump or copy that failed part-way was backed up as if
+  complete as long as it had produced any data
+- Volume copies taking longer than five minutes were cut off (the helper container exited after
+  `sleep 300`, killing the copy) and, because of the above, uploaded truncated without an error
+- Volume paths with spaces or quotes no longer break the copy command
+- Command output in logs no longer contains Docker stream framing bytes
+- The S3 backend tests no longer skip silently when their test server can't be started (with
+  MinIO's images no longer pullable, they were being skipped in CI); they now only skip when no
+  docker daemon is reachable
+- Hooks with `image:` no longer intermittently fail with "no such container" after succeeding
+- On `docker stop`, the manager now cancels running backups and restarts any containers they
+  stopped (`stopAttached`) before exiting. Previously it was killed mid-backup and those containers
+  stayed stopped. Containers are also restarted when a backup times out. The compose examples now
+  set `stop_grace_period: 30s`
+
 ## [0.14.0] - 2026-12-13
 
 ### Changed
@@ -338,7 +411,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker event listener for dynamic discovery
 - Configuration via config.yml and Docker labels
 
-[Unreleased]: https://github.com/polarfoxDev/marina/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/polarfoxDev/marina/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/polarfoxDev/marina/compare/v0.14.0...v1.0.0
 [0.14.0]: https://github.com/polarfoxDev/marina/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/polarfoxDev/marina/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/polarfoxDev/marina/compare/v0.11.0...v0.12.0

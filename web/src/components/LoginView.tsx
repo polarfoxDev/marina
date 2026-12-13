@@ -33,6 +33,7 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
       <div className="max-w-md w-full">
         <div className="bg-white rounded-lg shadow-lg p-8">
           <div className="mb-8 text-center">
+            <img src="/logo.svg" alt="" className="h-16 w-16 mx-auto mb-4" />
             <h1 className="text-3xl font-bold text-gray-900 mb-2">
               Marina Backup
             </h1>

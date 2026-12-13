@@ -3,10 +3,14 @@ package helpers
 import "testing"
 
 func TestValidateCron(t *testing.T) {
-	if err := ValidateCron("0 3 * * *"); err != nil {
-		t.Fatalf("expected valid cron, got error: %v", err)
+	for _, c := range []string{"0 3 * * *", "* * * * *", "1-59/2 * * * *", "30 2 * * 1-5"} {
+		if err := ValidateCron(c); err != nil {
+			t.Errorf("ValidateCron(%q): unexpected error: %v", c, err)
+		}
 	}
-	if err := ValidateCron("0 3 * *"); err == nil {
-		t.Fatalf("expected error for short cron, got nil")
+	for _, c := range []string{"", "0 3 * *", "0 3 * * * *", "61 * * * *", "0 25 * * *", "@daily", "every day"} {
+		if err := ValidateCron(c); err == nil {
+			t.Errorf("ValidateCron(%q): expected error, got nil", c)
+		}
 	}
 }

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Integration test script:
 # 1. Build image
-# 2. docker compose up -d (brings up MinIO, creates the test bucket, then marina)
+# 2. docker compose up -d (brings up the Versity S3 Gateway, creates the test bucket, then marina)
 # 3. Wait for 2 cron cycles (~90s)
 # 4. Use marinactl (built into the image) to list and restore snapshots from S3
 # 5. Require at least one snapshot for each target kind, and confirm

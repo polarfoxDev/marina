@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -30,7 +32,10 @@ func main() {
 		os.Exit(0)
 	}
 
-	ctx := context.Background()
+	// Cancelled on SIGTERM (docker stop) / SIGINT, so running backups can
+	// abort cleanly and restart any containers they stopped.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSignals()
 
 	// Load configuration from config.yml
 	cfg, err := config.Load(envDefault("CONFIG_FILE", "/config.yml"))
@@ -194,13 +199,19 @@ func main() {
 
 	logger.Info("marina is running...")
 
-	// Keep running until context is cancelled
+	// Keep running until a shutdown signal arrives
 	<-ctx.Done()
+	stopSignals() // a second signal now terminates immediately
+	logger.Info("shutdown requested, stopping scheduler and cancelling running backups...")
 
-	// Graceful stop
-	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Docker sends SIGKILL after the container's stop timeout (10s by
+	// default; see stop_grace_period in the compose examples), so finish
+	// well within that.
+	stopCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	r.Stop(stopCtx)
+	if err := r.Stop(stopCtx); err != nil {
+		logger.Warn("backups still running at shutdown; containers stopped for backup may need a manual start")
+	}
 	logger.Info("scheduler stopped")
 }
 

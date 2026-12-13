@@ -163,7 +163,7 @@ peers:
 
 **Environment variable expansion**: Config loader uses regex to match `${VAR}` and `$VAR` patterns and expands them using `os.Getenv()`
 
-**Database auto-detection**: `detectDBKind()` in `database.go` checks container image name for "postgres", "mysql", "mariadb", "mongo", "redis"
+**Database auto-detection**: `detectDBKind()` in `database.go` checks container image name for "postgres", "mysql", "mariadb", "mongo"
 
 **Logging**: Structured logging with job-specific loggers; logs written to both stdout and SQLite database for API queries
 

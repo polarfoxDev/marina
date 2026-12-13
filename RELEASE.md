@@ -10,13 +10,23 @@ Marina uses semantic versioning (MAJOR.MINOR.PATCH) and follows a develop-to-mai
    - Use categories: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`
 3. **When ready to release**, merge `develop` to `main` after updating the version
 
+### Preview builds (`next`)
+
+Every push to `develop` whose tests pass is built and published as the `next` image
+(`ghcr.io/polarfoxdev/marina:next` and `polarfoxdev/marina:next`) by
+the `Tests` workflow (`.github/workflows/test.yml`). It reports its version as `VERSION` plus the commit, e.g.
+`1.0.0-next.3f2a9c1`, in the web UI header and `marinactl --version`. It creates no git tag
+and no GitHub release, and never moves `latest`.
+
 ## Creating a Release
 
 ### 1. Update Version and Changelog
 
 On the `develop` branch:
 
-1. Update the `VERSION` file with the new version number (e.g., `0.2.0`)
+1. Update the `VERSION` file with the new version number (e.g., `0.2.0`), and set the same
+   number as `"version"` in `web/package.json` (shown in the web UI header; a unit test fails if
+   the two differ)
 
 2. Update `CHANGELOG.md`:
    - Change `[Unreleased]` to `[0.2.0] - YYYY-MM-DD`
@@ -37,7 +47,7 @@ On the `develop` branch:
 3. Commit the changes:
 
    ```bash
-   git add VERSION CHANGELOG.md
+   git add VERSION web/package.json CHANGELOG.md
    git commit -m "Bump version to 0.2.0"
    git push origin develop
    ```
