@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Volume paths with spaces or quotes no longer break the copy command
 - Command output in logs no longer contains Docker stream framing bytes
 - Hooks with `image:` no longer intermittently fail with "no such container" after succeeding
+- On `docker stop`, the manager now cancels running backups and restarts any containers they
+  stopped (`stopAttached`) before exiting. Previously it was killed mid-backup and those containers
+  stayed stopped. Containers are also restarted when a backup times out. The compose examples now
+  set `stop_grace_period: 30s`
 
 ## [0.14.0] - 2026-12-13
 

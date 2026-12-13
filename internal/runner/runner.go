@@ -32,12 +32,23 @@ type Runner struct {
 	scheduledJobs map[model.InstanceID]cron.EntryID                 // instance ID -> cron entry ID
 	jobs          map[model.InstanceID]model.InstanceBackupSchedule // instance ID -> backup job config
 
-	mu      sync.Mutex                // guards jobs (writes) and running
-	running map[model.InstanceID]bool // instances with a backup currently in progress
+	mu       sync.Mutex                // guards jobs (writes), running and stopping
+	running  map[model.InstanceID]bool // instances with a backup currently in progress
+	stopping bool                      // set by Stop; no new backups start afterwards
+
+	// baseCtx is the parent of every backup's context. Stop cancels it so
+	// running backups abort promptly (and run their cleanups, which restart
+	// stopped containers) instead of being killed mid-way.
+	baseCtx    context.Context
+	cancelBase context.CancelFunc
+	wg         sync.WaitGroup // running backups
 }
 
 func New(instances map[model.InstanceID]backend.Backend, docker *client.Client, logger *logging.Logger, db *database.DB, hostBackupPath, nodeName string) *Runner {
+	baseCtx, cancelBase := context.WithCancel(context.Background())
 	return &Runner{
+		baseCtx:         baseCtx,
+		cancelBase:      cancelBase,
 		Cron:            cron.New(cron.WithParser(cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow))),
 		BackupInstances: instances,
 		Docker:          docker,
@@ -181,8 +192,31 @@ func jobsEqual(a, b model.InstanceBackupSchedule) bool {
 
 	return true
 }
-func (r *Runner) Start()                   { r.Cron.Start() }
-func (r *Runner) Stop(ctx context.Context) { r.Cron.Stop() }
+func (r *Runner) Start() { r.Cron.Start() }
+
+// Stop stops scheduling new backups, cancels running ones and waits until
+// they have finished their cleanup (restarting any containers they stopped)
+// or ctx expires. It returns ctx.Err() if backups were still running then.
+func (r *Runner) Stop(ctx context.Context) error {
+	r.mu.Lock()
+	r.stopping = true
+	r.mu.Unlock()
+
+	r.Cron.Stop()
+	r.cancelBase()
+
+	done := make(chan struct{})
+	go func() {
+		r.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 // runJob runs the backup for a configured instance, unless a run for that
 // instance is already in progress. trigger ("scheduled" or "manual") is only
@@ -195,21 +229,28 @@ func (r *Runner) runJob(instanceID model.InstanceID, trigger string) {
 		r.Logger.Warn("%s backup requested for unknown instance %s, ignoring", trigger, instanceID)
 		return
 	}
+	if r.stopping {
+		r.mu.Unlock()
+		r.Logger.Warn("%s backup for instance %s skipped: marina is shutting down", trigger, instanceID)
+		return
+	}
 	if r.running[instanceID] {
 		r.mu.Unlock()
 		r.Logger.Warn("%s backup for instance %s skipped: a backup is already running", trigger, instanceID)
 		return
 	}
 	r.running[instanceID] = true
+	r.wg.Add(1) // under mu, so Stop can't miss a backup that is starting
 	r.mu.Unlock()
 
 	defer func() {
 		r.mu.Lock()
 		delete(r.running, instanceID)
 		r.mu.Unlock()
+		r.wg.Done()
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
+	ctx, cancel := context.WithTimeout(r.baseCtx, 12*time.Hour)
 	defer cancel()
 
 	// Create job status first to get IDs for logger

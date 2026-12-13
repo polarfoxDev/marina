@@ -288,9 +288,13 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 	logger.Debug("started copy container %s for volume %s", containerName, volumeName)
 
 	// Ensure cleanup even if something goes wrong
+	// Not tied to ctx: the copy container idles until stopped, so it must be
+	// stopped even when the backup was cancelled.
 	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
 		timeout := 2
-		_, _ = cli.ContainerStop(ctx, containerID, client.ContainerStopOptions{Timeout: &timeout})
+		_, _ = cli.ContainerStop(stopCtx, containerID, client.ContainerStopOptions{Timeout: &timeout})
 	}()
 
 	if _, err := cli.ContainerStart(ctx, containerID, client.ContainerStartOptions{}); err != nil {

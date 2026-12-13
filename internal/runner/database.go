@@ -97,7 +97,11 @@ func (r *Runner) stageDatabase(ctx context.Context, instanceID, timestamp string
 	// Create cleanup function
 	cleanup := func() {
 		// Clean up container dump directory
-		_, _ = docker.ExecInContainer(ctx, r.Docker, containerID, []string{"/bin/sh", "-lc", fmt.Sprintf("rm -rf %q", containerDumpDir)})
+		cleanupCtx, cancel := cleanupContext(ctx)
+		defer cancel()
+		if _, err := docker.ExecInContainer(cleanupCtx, r.Docker, containerID, []string{"/bin/sh", "-lc", fmt.Sprintf("rm -rf %q", containerDumpDir)}); err != nil {
+			jobLogger.Warn("failed to remove dump directory %s in container: %v", containerDumpDir, err)
+		}
 		// Clean up host staging directory
 		_ = os.RemoveAll(hostStagingDir)
 	}

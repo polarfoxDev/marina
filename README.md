@@ -92,6 +92,8 @@ services:
     image: ghcr.io/polarfoxdev/marina:latest
     container_name: marina
     restart: unless-stopped
+    # Time for running backups to abort and restart containers they stopped
+    stop_grace_period: 30s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # IMPORTANT: Must be a bind mount from the host, not a Docker volume
