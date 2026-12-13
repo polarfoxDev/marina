@@ -67,6 +67,13 @@ func main() {
 		logger.Info("marked %d interrupted job(s) as aborted", cleaned)
 	}
 
+	// Drop manual backup requests made while the manager wasn't running
+	if dropped, err := db.ClearBackupTriggers(ctx); err != nil {
+		logger.Warn("clear pending manual backup requests: %v", err)
+	} else if dropped > 0 {
+		logger.Info("dropped %d manual backup request(s) queued before startup", dropped)
+	}
+
 	// Determine node name from config (top-level field)
 	nodeName := cfg.NodeName
 	if nodeName == "" {
@@ -181,6 +188,9 @@ func main() {
 
 	// Schedule all configured backups
 	r.SyncBackups(schedules)
+
+	// Pick up manual "run now" requests queued through the API
+	go r.WatchTriggers(ctx, 2*time.Second)
 
 	logger.Info("marina is running...")
 

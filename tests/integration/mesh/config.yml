@@ -1,10 +1,10 @@
 instances:
   - id: backup2
     s3:
-      endpoint: marina-it-minio:9000
+      endpoint: marina-it-s3:9000
       bucket: it-bucket
-      accessKeyId: minioadmin
-      secretAccessKey: minioadmin
+      accessKeyId: itaccess
+      secretAccessKey: itsecret
       useSSL: false
       forcePathStyle: true
     encryption:

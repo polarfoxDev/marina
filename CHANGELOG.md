@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-13
+
+### Added
+
+- "Run now" button in the web UI (schedule cards and instance page) to start a backup immediately,
+  outside the cron schedule; works for instances on mesh peers too
+- `POST /api/schedules/{instanceID}/run` endpoint: returns 202 when queued, 404 for an unknown
+  instance, 409 if a run is already queued or in progress. With `?nodeUrl=` the request is forwarded
+  to that mesh peer (only peers listed in `peers:` are accepted)
+- Schedules returned by `GET /api/schedules/` now include `nodeUrl` for instances on mesh peers
+
+### Changed
+
+- Manual runs are queued in a new `backup_triggers` table that the manager polls every 2 seconds
+  (the API and manager are separate processes that only share the database), so a run starts a
+  moment after the click rather than instantly
+- A backup for an instance is now skipped, with a warning, if a backup for that instance is already
+  running. This applies to scheduled runs too: previously, overlapping cron runs of the same
+  instance ran concurrently
+- Manual run requests still queued when the manager starts are dropped, so a click made while the
+  manager was down doesn't cause an unexpected backup after a restart
+
 ## [0.12.0] - 2026-08-23
 
 ### Changed
@@ -297,7 +319,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker event listener for dynamic discovery
 - Configuration via config.yml and Docker labels
 
-[Unreleased]: https://github.com/polarfoxDev/marina/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/polarfoxDev/marina/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/polarfoxDev/marina/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/polarfoxDev/marina/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/polarfoxDev/marina/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/polarfoxDev/marina/compare/v0.9.0...v0.10.0

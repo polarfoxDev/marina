@@ -15,6 +15,7 @@ export interface Retention {
 export interface InstanceBackupSchedule {
   instanceId: string;
   nodeName?: string; // Optional node name for mesh mode
+  nodeUrl?: string; // URL of the peer node (mesh mode); absent for local
   scheduleCron: string;
   nextRunAt: string | null;
   targetIds: string[];

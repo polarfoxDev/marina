@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -23,6 +24,7 @@ import (
 	"github.com/polarfoxDev/marina/internal/config"
 	"github.com/polarfoxDev/marina/internal/database"
 	"github.com/polarfoxDev/marina/internal/logging"
+	"github.com/polarfoxDev/marina/internal/model"
 	"github.com/polarfoxDev/marina/internal/peer"
 	"github.com/polarfoxDev/marina/internal/version"
 )
@@ -152,6 +154,7 @@ func main() {
 
 			r.Route("/schedules", func(r chi.Router) {
 				r.Get("/", handleGetSchedules(db, peerClient, nodeName))
+				r.Post("/{instanceID}/run", handleTriggerBackup(db, peerClient))
 			})
 
 			r.Route("/logs", func(r chi.Router) {
@@ -282,12 +285,91 @@ func handleGetSchedules(db *database.DB, peerClient *peer.Client, nodeName strin
 				// Add peer schedules with their node name
 				for _, peerSchedule := range peerResult.Schedules {
 					peerSchedule.NodeName = peerResult.NodeName
+					peerSchedule.NodeURL = peerResult.NodeURL
 					schedules = append(schedules, peerSchedule)
 				}
 			}
 		}
 
 		respondJSON(w, schedules)
+	}
+}
+
+// POST /api/schedules/{instanceID}/run - Queue a manual backup run right now.
+// With ?nodeUrl=<peer>, the request is forwarded to that mesh peer instead.
+//
+// The manager process picks queued requests up within a few seconds. Responds
+// 202 when queued, 404 for an unknown instance, and 409 when a run for the
+// instance is already queued or in progress.
+func handleTriggerBackup(db *database.DB, peerClient *peer.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		instanceID := chi.URLParam(r, "instanceID")
+		if instanceID == "" {
+			http.Error(w, "Instance ID required", http.StatusBadRequest)
+			return
+		}
+
+		ctx := r.Context()
+
+		if nodeURL := r.URL.Query().Get("nodeUrl"); nodeURL != "" {
+			// Only forward to configured peers: the request carries our peer
+			// auth token, so it must never go to an arbitrary URL.
+			if peerClient == nil || !peerClient.IsPeer(nodeURL) {
+				http.Error(w, "Unknown peer node", http.StatusBadRequest)
+				return
+			}
+			status, body, err := peerClient.TriggerBackup(ctx, nodeURL, instanceID)
+			if err != nil {
+				http.Error(w, fmt.Sprintf("Failed to reach peer: %v", err), http.StatusBadGateway)
+				return
+			}
+			if status == http.StatusUnauthorized {
+				// Don't pass a peer's 401 through: the web UI would treat it
+				// as its own session expiring and log the user out.
+				http.Error(w, "Peer rejected authentication", http.StatusBadGateway)
+				return
+			}
+			contentType := "application/json"
+			if status >= 400 {
+				contentType = "text/plain; charset=utf-8"
+			}
+			w.Header().Set("Content-Type", contentType)
+			w.WriteHeader(status)
+			w.Write(body)
+			return
+		}
+
+		// Refuse if the latest run is still going
+		statuses, err := db.GetJobStatus(ctx, instanceID)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to get statuses: %v", err), http.StatusInternalServerError)
+			return
+		}
+		if len(statuses) > 0 && statuses[0].Status == model.StatusInProgress {
+			http.Error(w, "A backup for this instance is already running", http.StatusConflict)
+			return
+		}
+
+		queued, err := db.RequestBackupTrigger(ctx, instanceID)
+		if errors.Is(err, database.ErrUnknownInstance) {
+			http.Error(w, "Unknown instance", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to queue backup: %v", err), http.StatusInternalServerError)
+			return
+		}
+		if !queued {
+			http.Error(w, "A backup for this instance is already queued", http.StatusConflict)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"queued":     true,
+			"instanceId": instanceID,
+		})
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/docker/docker/client"
@@ -30,6 +31,9 @@ type Runner struct {
 	// Track scheduled jobs for dynamic updates
 	scheduledJobs map[model.InstanceID]cron.EntryID                 // instance ID -> cron entry ID
 	jobs          map[model.InstanceID]model.InstanceBackupSchedule // instance ID -> backup job config
+
+	mu      sync.Mutex                // guards jobs (writes) and running
+	running map[model.InstanceID]bool // instances with a backup currently in progress
 }
 
 func New(instances map[model.InstanceID]backend.Backend, docker *client.Client, logger *logging.Logger, db *database.DB, hostBackupPath, nodeName string) *Runner {
@@ -43,6 +47,7 @@ func New(instances map[model.InstanceID]backend.Backend, docker *client.Client, 
 		NodeName:        nodeName,
 		scheduledJobs:   make(map[model.InstanceID]cron.EntryID),
 		jobs:            make(map[model.InstanceID]model.InstanceBackupSchedule),
+		running:         make(map[model.InstanceID]bool),
 	}
 }
 
@@ -62,41 +67,18 @@ func (r *Runner) ScheduleBackup(backupSchedule model.InstanceBackupSchedule) err
 	}
 
 	// Schedule new job
+	instanceID := backupSchedule.InstanceID
 	entryID, err := r.Cron.AddFunc(backupSchedule.ScheduleCron, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
-		defer cancel()
-
-		// Create job status first to get IDs for logger
-		var jobStatusID, jobStatusIID int
-		if r.DB != nil {
-			jobStatus, err := r.DB.ScheduleNewJob(ctx, string(backupSchedule.InstanceID))
-			if err != nil {
-				r.Logger.Error("failed to create job status: %v", err)
-				return
-			}
-			jobStatusID = jobStatus.ID
-			jobStatusIID = jobStatus.IID
-		}
-
-		// Create instance-level logger with job status IDs
-		instanceLogger := r.Logger.NewJobLogger(string(backupSchedule.InstanceID), jobStatusID, jobStatusIID)
-
-		instanceLogger.Info("instance backup started (%d targets)", len(backupSchedule.Targets))
-		startTime := time.Now()
-
-		if err := r.runInstanceBackup(ctx, backupSchedule, jobStatusID, instanceLogger); err != nil {
-			instanceLogger.Error("instance backup failed: %v", err)
-		} else {
-			duration := time.Since(startTime)
-			instanceLogger.Info("instance backup completed (duration: %v)", duration)
-		}
+		r.runJob(instanceID, "scheduled")
 	})
 	if err != nil {
 		return err
 	}
 
 	r.scheduledJobs[backupSchedule.InstanceID] = entryID
+	r.mu.Lock()
 	r.jobs[backupSchedule.InstanceID] = backupSchedule
+	r.mu.Unlock()
 
 	nextRunTime := r.getNextRunTime(backupSchedule.InstanceID)
 	// Update next run time in DB
@@ -125,7 +107,9 @@ func (r *Runner) RemoveJob(instanceID model.InstanceID) {
 			}
 		}
 
+		r.mu.Lock()
 		delete(r.jobs, instanceID)
+		r.mu.Unlock()
 	}
 }
 
@@ -200,20 +184,93 @@ func jobsEqual(a, b model.InstanceBackupSchedule) bool {
 func (r *Runner) Start()                   { r.Cron.Start() }
 func (r *Runner) Stop(ctx context.Context) { r.Cron.Stop() }
 
-func (r *Runner) TriggerNow(ctx context.Context, job model.InstanceBackupSchedule) error {
-	// Get or create job status to get IDs for logger
+// runJob runs the backup for a configured instance, unless a run for that
+// instance is already in progress. trigger ("scheduled" or "manual") is only
+// used for logging. It blocks until the backup finishes.
+func (r *Runner) runJob(instanceID model.InstanceID, trigger string) {
+	r.mu.Lock()
+	job, ok := r.jobs[instanceID]
+	if !ok {
+		r.mu.Unlock()
+		r.Logger.Warn("%s backup requested for unknown instance %s, ignoring", trigger, instanceID)
+		return
+	}
+	if r.running[instanceID] {
+		r.mu.Unlock()
+		r.Logger.Warn("%s backup for instance %s skipped: a backup is already running", trigger, instanceID)
+		return
+	}
+	r.running[instanceID] = true
+	r.mu.Unlock()
+
+	defer func() {
+		r.mu.Lock()
+		delete(r.running, instanceID)
+		r.mu.Unlock()
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
+	defer cancel()
+
+	// Create job status first to get IDs for logger
 	var jobStatusID, jobStatusIID int
 	if r.DB != nil {
-		jobStatus, err := r.DB.ScheduleNewJob(ctx, string(job.InstanceID))
+		jobStatus, err := r.DB.ScheduleNewJob(ctx, string(instanceID))
 		if err != nil {
-			return fmt.Errorf("failed to create job status: %w", err)
+			r.Logger.Error("failed to create job status: %v", err)
+			return
 		}
 		jobStatusID = jobStatus.ID
 		jobStatusIID = jobStatus.IID
 	}
 
-	instanceLogger := r.Logger.NewJobLogger(string(job.InstanceID), jobStatusID, jobStatusIID)
-	return r.runInstanceBackup(ctx, job, jobStatusID, instanceLogger)
+	// Create instance-level logger with job status IDs
+	instanceLogger := r.Logger.NewJobLogger(string(instanceID), jobStatusID, jobStatusIID)
+
+	instanceLogger.Info("instance backup started (%s, %d targets)", trigger, len(job.Targets))
+	startTime := time.Now()
+
+	if err := r.runInstanceBackup(ctx, job, jobStatusID, instanceLogger); err != nil {
+		instanceLogger.Error("instance backup failed: %v", err)
+	} else {
+		instanceLogger.Info("instance backup completed (duration: %v)", time.Since(startTime))
+	}
+}
+
+// TriggerNow starts a backup for a configured instance in the background,
+// outside its cron schedule. If a backup for the instance is already running,
+// the request is logged and skipped.
+func (r *Runner) TriggerNow(instanceID model.InstanceID) {
+	go r.runJob(instanceID, "manual")
+}
+
+// WatchTriggers polls the database for manual "run now" requests (queued by
+// the API process) until ctx is cancelled, and starts a backup for each.
+func (r *Runner) WatchTriggers(ctx context.Context, interval time.Duration) {
+	if r.DB == nil {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		claimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ids, err := r.DB.ClaimBackupTriggers(claimCtx)
+		cancel()
+		if err != nil {
+			r.Logger.Warn("failed to read manual backup requests: %v", err)
+			continue
+		}
+		for _, id := range ids {
+			r.Logger.Info("manual backup requested for instance %s", id)
+			r.TriggerNow(model.InstanceID(id))
+		}
+	}
 }
 
 // getNextRunTime retrieves the next scheduled run time for an instance from the cron entry

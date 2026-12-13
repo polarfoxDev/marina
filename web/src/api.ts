@@ -79,6 +79,14 @@ export const api = {
     return fetchJson<InstanceBackupSchedule[]>(`${API_BASE}/schedules/`);
   },
 
+  async triggerBackup(instanceID: string, nodeUrl?: string): Promise<void> {
+    let url = `${API_BASE}/schedules/${encodeURIComponent(instanceID)}/run`;
+    if (nodeUrl) {
+      url += `?nodeUrl=${encodeURIComponent(nodeUrl)}`;
+    }
+    await postJson<unknown>(url, {});
+  },
+
   async getJobStatus(instanceID: string): Promise<JobStatus[]> {
     return fetchJson<JobStatus[]>(
       `${API_BASE}/status/${encodeURIComponent(instanceID)}`

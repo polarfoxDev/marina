@@ -50,6 +50,7 @@ type HookCommand struct {
 type InstanceBackupScheduleView struct {
 	InstanceID           InstanceID      `json:"instanceId"`
 	NodeName             string          `json:"nodeName,omitempty"` // Name of the node (for mesh mode)
+	NodeURL              string          `json:"nodeUrl,omitempty"`  // URL of the peer node (for mesh mode, empty for local)
 	ScheduleCron         string          `json:"scheduleCron"`       // cron schedule from config
 	NextRunAt            *time.Time      `json:"nextRunAt"`          // next scheduled run (nil if not scheduled)
 	TargetIDs            []string        `json:"targetIds"`
