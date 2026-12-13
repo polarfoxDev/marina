@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
@@ -72,38 +73,40 @@ func ExecInTemporaryContainer(ctx context.Context, cli *client.Client, imageName
 	}
 	defer attachResp.Close()
 
+	// Register the wait before starting: with AutoRemove the container can be
+	// gone by the time a later wait call reaches the daemon, which would turn
+	// a successful hook into a "no such container" failure.
+	waitRes := cli.ContainerWait(ctx, containerID, client.ContainerWaitOptions{Condition: container.WaitConditionRemoved})
+
 	if _, err := cli.ContainerStart(ctx, containerID, client.ContainerStartOptions{}); err != nil {
 		return "", fmt.Errorf("start temp container: %w", err)
 	}
 
-	// Read output from attached stream
-	outputBuilder := &strings.Builder{}
-	buf := make([]byte, 1024)
-	for {
-		n, readErr := attachResp.Reader.Read(buf)
-		if n > 0 {
-			outputBuilder.Write(buf[:n])
-		}
-		if readErr != nil {
-			break
-		}
+	// Read (demultiplexed) output from attached stream
+	var output strings.Builder
+	if _, err := stdcopy.StdCopy(&output, &output, attachResp.Reader); err != nil {
+		return output.String(), fmt.Errorf("read temp container output: %w", err)
 	}
 
-	// Wait for container to finish
-	waitRes := cli.ContainerWait(ctx, containerID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
-	statusCh, errCh := waitRes.Result, waitRes.Error
 	select {
-	case result := <-statusCh:
-		if result.StatusCode != 0 {
-			return outputBuilder.String(), fmt.Errorf("command exited with code %d", result.StatusCode)
+	case result := <-waitRes.Result:
+		if result.Error != nil && result.Error.Message != "" {
+			return output.String(), fmt.Errorf("wait for temp container: %s", result.Error.Message)
 		}
-	case err := <-errCh:
-		return "", fmt.Errorf("wait for temp container: %w", err)
+		if result.StatusCode != 0 {
+			return output.String(), fmt.Errorf("command exited with code %d: %s", result.StatusCode, lastLines(output.String(), 5))
+		}
+	case err := <-waitRes.Error:
+		return output.String(), fmt.Errorf("wait for temp container: %w", err)
 	}
 
-	return outputBuilder.String(), nil
+	return output.String(), nil
 }
 
+// ExecInContainer runs cmd inside a running container and returns its
+// combined stdout/stderr. A non-zero exit code is returned as an error (with
+// the output still returned), so callers can't mistake a failed dump, copy or
+// hook for a successful one.
 func ExecInContainer(ctx context.Context, cli *client.Client, containerID string, cmd []string) (string, error) {
 	options := client.ExecCreateOptions{
 		Cmd:          cmd,
@@ -121,19 +124,43 @@ func ExecInContainer(ctx context.Context, cli *client.Client, containerID string
 	}
 	defer resp.Close()
 
-	outputBuilder := &strings.Builder{}
-	buf := make([]byte, 1024)
-	for {
-		n, err := resp.Reader.Read(buf)
-		if n > 0 {
-			outputBuilder.Write(buf[:n])
-		}
-		if err != nil {
-			break
-		}
+	// Without a TTY the stream is multiplexed (8-byte frame headers per
+	// chunk); demultiplex it so logs show the actual text.
+	var output strings.Builder
+	if _, err := stdcopy.StdCopy(&output, &output, resp.Reader); err != nil {
+		return output.String(), fmt.Errorf("read exec output: %w", err)
 	}
 
-	return outputBuilder.String(), nil
+	inspect, err := cli.ExecInspect(ctx, execIDResp.ID, client.ExecInspectOptions{})
+	if err != nil {
+		return output.String(), fmt.Errorf("inspect exec: %w", err)
+	}
+	if inspect.Running {
+		return output.String(), fmt.Errorf("exec output closed but command is still running")
+	}
+	if inspect.ExitCode != 0 {
+		return output.String(), fmt.Errorf("command exited with code %d: %s", inspect.ExitCode, lastLines(output.String(), 5))
+	}
+
+	return output.String(), nil
+}
+
+// lastLines returns the last n non-empty lines of s, joined by " | ", for
+// compact error messages.
+func lastLines(s string, n int) string {
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	if len(lines) == 0 {
+		return "(no output)"
+	}
+	return strings.Join(lines, " | ")
 }
 
 func CopyFileFromContainer(ctx context.Context, cli *client.Client, containerID, pathInContainer, hostDir string, onProgress func(expected, written int64)) (string, error) {
@@ -216,7 +243,10 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 	// Start temporary alpine container with both volumes mounted
 	config := &container.Config{
 		Image: "alpine:3.20",
-		Cmd:   []string{"sh", "-c", "sleep 300"}, // Keep container alive
+		// Keep the container alive until Marina stops it, however long the
+		// copy takes. (A fixed "sleep 300" used to kill copies of large
+		// volumes after five minutes, since execs die with the container.)
+		Cmd: []string{"sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 1; done"},
 	}
 
 	// ensure config.Image is available locally
@@ -279,16 +309,15 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 		sourcePath := filepath.Join("/source", cleanPath)
 		targetPath := filepath.Join("/backup", stagingSubdir, cleanPath)
 
-		// Create parent directory structure in staging
-		mkdirCmd := []string{"sh", "-c", fmt.Sprintf("mkdir -p $(dirname %s)", targetPath)}
-		if _, err := ExecInContainer(ctx, cli, containerID, mkdirCmd); err != nil {
-			return nil, fmt.Errorf("create target dir for %s: %w", path, err)
-		}
-
-		copyCommand := fmt.Sprintf("cp -a '%s/.' '%s'", sourcePath, targetPath)
-		logger.Debug("executing copy command in container %s: %s", containerName, copyCommand)
-		copyCmd := []string{"sh", "-c", copyCommand}
-		if _, err := ExecInContainer(ctx, cli, containerID, copyCmd); err != nil {
+		// Create the parent directory in staging and copy. Paths are passed as
+		// positional arguments rather than spliced into the script, so names
+		// with spaces or quotes can't break (or inject into) the command.
+		script := `mkdir -p "$(dirname "$2")" && cp -a "$1/." "$2"`
+		logger.Debug("copying %s to %s in container %s", sourcePath, targetPath, containerName)
+		if output, err := ExecInContainer(ctx, cli, containerID, []string{"sh", "-c", script, "sh", sourcePath, targetPath}); err != nil {
+			if output != "" {
+				logger.Warn("copy output: %s", strings.TrimSpace(output))
+			}
 			return nil, fmt.Errorf("copy %s: %w", path, err)
 		}
 

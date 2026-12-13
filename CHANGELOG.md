@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Commands run inside containers (database dumps, volume copies, `beforeBackup`/`afterBackup`
+  hooks with `container:`) now fail when they exit non-zero. Previously the exit code was ignored:
+  a failed hook counted as successful, and a dump or copy that failed part-way was backed up as if
+  complete as long as it had produced any data
+- Volume copies taking longer than five minutes were cut off (the helper container exited after
+  `sleep 300`, killing the copy) and, because of the above, uploaded truncated without an error
+- Volume paths with spaces or quotes no longer break the copy command
+- Command output in logs no longer contains Docker stream framing bytes
+- Hooks with `image:` no longer intermittently fail with "no such container" after succeeding
+
 ## [0.14.0] - 2026-12-13
 
 ### Changed
