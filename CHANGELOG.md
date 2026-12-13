@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The web UI header shows the Marina version. `web/package.json` now carries the app version
+  (it was a fixed `1.0.0`) and must be bumped together with `VERSION`; a unit test enforces this
+
 ### Changed
 
 - **Breaking**: The config is now validated strictly at startup, and all problems are reported at

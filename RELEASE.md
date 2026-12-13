@@ -16,7 +16,9 @@ Marina uses semantic versioning (MAJOR.MINOR.PATCH) and follows a develop-to-mai
 
 On the `develop` branch:
 
-1. Update the `VERSION` file with the new version number (e.g., `0.2.0`)
+1. Update the `VERSION` file with the new version number (e.g., `0.2.0`), and set the same
+   number as `"version"` in `web/package.json` (shown in the web UI header; a unit test fails if
+   the two differ)
 
 2. Update `CHANGELOG.md`:
    - Change `[Unreleased]` to `[0.2.0] - YYYY-MM-DD`
@@ -37,7 +39,7 @@ On the `develop` branch:
 3. Commit the changes:
 
    ```bash
-   git add VERSION CHANGELOG.md
+   git add VERSION web/package.json CHANGELOG.md
    git commit -m "Bump version to 0.2.0"
    git push origin develop
    ```

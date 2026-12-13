@@ -1,6 +1,6 @@
 ---
 name: changelog-release
-description: Cut a new Marina release - bump VERSION, add a CHANGELOG.md entry, and update the comparison links at the bottom of the file. Use whenever the user asks to "update the changelog", "bump the version", "prepare a release", or similar, or whenever a commit is about to bump VERSION.
+description: Cut a new Marina release - bump VERSION (and web/package.json to match), add a CHANGELOG.md entry, and update the comparison links at the bottom of the file. Use whenever the user asks to "update the changelog", "bump the version", "prepare a release", or similar, or whenever a commit is about to bump VERSION.
 ---
 
 # Changelog / release checklist
@@ -41,7 +41,10 @@ Do these steps **in order**, every time:
      workflow reads).
 
 3. **Update `VERSION`** to the new number (bare number, no `v` prefix, no
-   trailing content beyond the version and a newline).
+   trailing content beyond the version and a newline), **and set the same
+   number as `"version"` in `web/package.json`**. The web UI shows that
+   version in its header, and `internal/version/version_test.go` fails if
+   the two differ.
 
 4. **Add the new `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`**,
    directly under `## [Unreleased]`, using today's actual date. Follow Keep a
@@ -64,9 +67,11 @@ Do these steps **in order**, every time:
    version has both a body section above and a link line below before
    moving on.
 
-6. **Verify before committing**: re-read the full diff of `VERSION` and
-   `CHANGELOG.md` together. The version number in `VERSION`, the heading in
-   `CHANGELOG.md`, and the new link line must all agree exactly (same
+6. **Verify before committing**: re-read the full diff of `VERSION`,
+   `web/package.json` and `CHANGELOG.md` together, and run
+   `go test ./internal/version/`. The version number in `VERSION`, in
+   `web/package.json`, the heading in `CHANGELOG.md`, and the new link line
+   must all agree exactly (same
    number, no `v` mismatches).
 
 7. **Check `git status`/`git fetch` before committing or amending anything**

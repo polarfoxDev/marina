@@ -8,6 +8,7 @@ The Marina web interface is a React-based dashboard for monitoring backup status
 - **Job Status View**: Monitor backup job execution and results
 - **Job Details & Logs**: Detailed view with log filtering and search
 - **Mesh Mode**: Unified monitoring across multiple Marina nodes
+- **Version**: The Marina version is shown next to the title in the header
 - **Authentication**: Optional password protection for the dashboard
 
 ## Web Interface
