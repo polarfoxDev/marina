@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: The config is now validated strictly at startup, and all problems are reported at
+  once. Configs that used to load may now be rejected:
+  - Unknown keys are an error (previously a misspelled option such as `stopattached` was silently
+    ignored)
+  - `schedule` must be a valid five-field cron expression and is required; instances without a
+    schedule used to be skipped silently
+  - Every instance needs at least one target (previously skipped silently)
+  - `retention` must be `daily:weekly:monthly` with matching units (e.g. `7d:4w:6m`, `10:5:1`).
+    Anything else, including `0:0:0`, used to fall back to the default policy without a warning
+  - Instance ids, volume names and container names may only contain letters, digits, `_`, `.`
+    and `-`; volume `paths` must not contain `..`
+  - `dbKind` must be one of `postgres`, `mysql`, `mariadb`, `mongo`; `paths`/`stopAttached` are
+    rejected on db targets and `dbKind`/`dumpArgs` on volume targets
+  - An `encryption` block with an empty password is an error (e.g. an unset environment
+    variable); previously the archives were then silently stored unencrypted
+  - `s3.endpoint` must not include a scheme or path; `env` is rejected on S3 instances
+  - Hooks need exactly one of `container`/`image` and a `command`
+  - Timeouts must be positive; `peers` must be `http(s)://host[:port]` URLs
+
 ### Security
 
 - `GET /api/logs/job/{id}?nodeUrl=` now only accepts peers listed in `peers:` (400 otherwise).

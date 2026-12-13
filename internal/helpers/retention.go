@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -9,6 +10,50 @@ import (
 
 	"github.com/polarfoxDev/marina/internal/model"
 )
+
+var retentionPartRe = regexp.MustCompile(`^([0-9]+)([a-z]?)$`)
+
+// ValidateRetention checks a retention string strictly: up to three
+// colon-separated counts in the order daily:weekly:monthly, each optionally
+// suffixed with the matching unit (d, w, m) and each optionally empty, e.g.
+// "7d:4w:6m", "10:5:1" or "5d::". ParseRetention is lenient and falls back
+// to the default policy for anything it can't read, which for retention
+// means a typo could silently delete snapshots -- so configs are validated
+// with this first.
+func ValidateRetention(s string) error {
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) > 3 {
+		return fmt.Errorf("retention %q: expected at most 3 parts (daily:weekly:monthly)", s)
+	}
+	units := []string{"d", "w", "m"}
+	names := []string{"daily", "weekly", "monthly"}
+	total := 0
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		m := retentionPartRe.FindStringSubmatch(p)
+		if m == nil {
+			return fmt.Errorf("retention %q: part %q is not a number with an optional unit (e.g. %q)", s, p, "7"+units[i])
+		}
+		if m[2] != "" && m[2] != units[i] {
+			return fmt.Errorf("retention %q: part %d is the %s count and must use unit %q, not %q (format: daily:weekly:monthly, e.g. 7d:4w:6m)", s, i+1, names[i], units[i], m[2])
+		}
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			return fmt.Errorf("retention %q: part %q: %w", s, p, err)
+		}
+		total += n
+	}
+	if total == 0 {
+		return fmt.Errorf("retention %q keeps no snapshots; omit it to use the default (7d:4w:6m)", s)
+	}
+	return nil
+}
 
 // "7d:14w:6m" -> daily:weekly:monthly
 func ParseRetention(s string) model.Retention {

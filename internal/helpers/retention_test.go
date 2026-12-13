@@ -113,3 +113,16 @@ func TestSelectExpiredSnapshots(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateRetention(t *testing.T) {
+	for _, s := range []string{"", "7d:4w:6m", "10:5:1", "5d::", "5:2", "30d", "0:4w:0", " 7d : 4w : 6m "} {
+		if err := ValidateRetention(s); err != nil {
+			t.Errorf("ValidateRetention(%q): unexpected error: %v", s, err)
+		}
+	}
+	for _, s := range []string{"0:0:0", "4w:7d", "7d:4w:6m:1y", "1y", "7 days", "abc", "-1d", "7d:4x"} {
+		if err := ValidateRetention(s); err == nil {
+			t.Errorf("ValidateRetention(%q): expected error, got nil", s)
+		}
+	}
+}

@@ -244,6 +244,10 @@ Marina uses a single configuration file (`config.yml`) that defines:
 3. **Global defaults**: Optional default values for all instances
 4. **Mesh networking**: Optional multi-node federation for unified monitoring
 
+The config is validated strictly at startup: unknown keys (e.g. a misspelled option), invalid cron schedules or retention strings,
+unsupported `dbKind` values and similar mistakes stop Marina with an error listing every problem, instead of being ignored. Every
+instance needs a `schedule` and at least one target.
+
 All backup targets are defined in the config file. At backup time, Marina validates that the referenced volumes and containers exist.
 Missing targets are skipped with warnings in the logs.
 

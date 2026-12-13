@@ -13,6 +13,7 @@ import (
 
 	"github.com/polarfoxDev/marina/internal/backend"
 	"github.com/polarfoxDev/marina/internal/database"
+	"github.com/polarfoxDev/marina/internal/helpers"
 	"github.com/polarfoxDev/marina/internal/logging"
 	"github.com/polarfoxDev/marina/internal/model"
 )
@@ -49,7 +50,7 @@ func New(instances map[model.InstanceID]backend.Backend, docker *client.Client, 
 	return &Runner{
 		baseCtx:         baseCtx,
 		cancelBase:      cancelBase,
-		Cron:            cron.New(cron.WithParser(cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow))),
+		Cron:            cron.New(cron.WithParser(helpers.CronParser)),
 		BackupInstances: instances,
 		Docker:          docker,
 		Logger:          logger,
