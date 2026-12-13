@@ -10,19 +10,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/client"
 	"github.com/polarfoxDev/marina/internal/logging"
 )
 
 func GetContainerID(ctx context.Context, cli *client.Client, containerName string) (string, error) {
-	containers, err := cli.ContainerList(ctx, container.ListOptions{All: true})
+	containers, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return "", fmt.Errorf("list containers: %w", err)
 	}
-	for _, ctr := range containers {
+	for _, ctr := range containers.Items {
 		for _, name := range ctr.Names {
 			trimmedName := strings.TrimPrefix(name, "/")
 			if trimmedName == containerName {
@@ -37,7 +36,7 @@ func ExecInTemporaryContainer(ctx context.Context, cli *client.Client, imageName
 	// Ensure image is available locally
 	_, inspectErr := cli.ImageInspect(ctx, imageName)
 	if inspectErr != nil {
-		rc, err := cli.ImagePull(ctx, imageName, image.PullOptions{})
+		rc, err := cli.ImagePull(ctx, imageName, client.ImagePullOptions{})
 		if err != nil {
 			return "", fmt.Errorf("pull image %s: %w", imageName, err)
 		}
@@ -56,14 +55,14 @@ func ExecInTemporaryContainer(ctx context.Context, cli *client.Client, imageName
 		AutoRemove: true,
 	}
 
-	resp, err := cli.ContainerCreate(ctx, config, hostConfig, nil, nil, "")
+	resp, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Config: config, HostConfig: hostConfig, Name: ""})
 	if err != nil {
 		return "", fmt.Errorf("create temp container: %w", err)
 	}
 	containerID := resp.ID
 
 	// Attach to container to capture output
-	attachResp, err := cli.ContainerAttach(ctx, containerID, container.AttachOptions{
+	attachResp, err := cli.ContainerAttach(ctx, containerID, client.ContainerAttachOptions{
 		Stream: true,
 		Stdout: true,
 		Stderr: true,
@@ -73,7 +72,7 @@ func ExecInTemporaryContainer(ctx context.Context, cli *client.Client, imageName
 	}
 	defer attachResp.Close()
 
-	if err := cli.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
+	if _, err := cli.ContainerStart(ctx, containerID, client.ContainerStartOptions{}); err != nil {
 		return "", fmt.Errorf("start temp container: %w", err)
 	}
 
@@ -91,7 +90,8 @@ func ExecInTemporaryContainer(ctx context.Context, cli *client.Client, imageName
 	}
 
 	// Wait for container to finish
-	statusCh, errCh := cli.ContainerWait(ctx, containerID, container.WaitConditionNotRunning)
+	waitRes := cli.ContainerWait(ctx, containerID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
+	statusCh, errCh := waitRes.Result, waitRes.Error
 	select {
 	case result := <-statusCh:
 		if result.StatusCode != 0 {
@@ -105,17 +105,17 @@ func ExecInTemporaryContainer(ctx context.Context, cli *client.Client, imageName
 }
 
 func ExecInContainer(ctx context.Context, cli *client.Client, containerID string, cmd []string) (string, error) {
-	options := container.ExecOptions{
+	options := client.ExecCreateOptions{
 		Cmd:          cmd,
 		AttachStdout: true,
 		AttachStderr: true,
 	}
-	execIDResp, err := cli.ContainerExecCreate(ctx, containerID, options)
+	execIDResp, err := cli.ExecCreate(ctx, containerID, options)
 	if err != nil {
 		return "", err
 	}
 
-	resp, err := cli.ContainerExecAttach(ctx, execIDResp.ID, container.ExecAttachOptions{})
+	resp, err := cli.ExecAttach(ctx, execIDResp.ID, client.ExecAttachOptions{})
 	if err != nil {
 		return "", err
 	}
@@ -137,10 +137,11 @@ func ExecInContainer(ctx context.Context, cli *client.Client, containerID string
 }
 
 func CopyFileFromContainer(ctx context.Context, cli *client.Client, containerID, pathInContainer, hostDir string, onProgress func(expected, written int64)) (string, error) {
-	reader, stat, err := cli.CopyFromContainer(ctx, containerID, pathInContainer)
+	copyRes, err := cli.CopyFromContainer(ctx, containerID, client.CopyFromContainerOptions{SourcePath: pathInContainer})
 	if err != nil {
 		return "", fmt.Errorf("copy dump: %w", err)
 	}
+	reader, stat := copyRes.Content, copyRes.Stat
 	defer reader.Close()
 
 	tr := tar.NewReader(reader)
@@ -179,19 +180,21 @@ func CopyFileFromContainer(ctx context.Context, cli *client.Client, containerID,
 
 func StopContainer(ctx context.Context, cli *client.Client, containerID string) error {
 	timeout := 10 // seconds
-	return cli.ContainerStop(ctx, containerID, container.StopOptions{Timeout: &timeout})
+	_, err := cli.ContainerStop(ctx, containerID, client.ContainerStopOptions{Timeout: &timeout})
+	return err
 }
 
 func StartContainer(ctx context.Context, cli *client.Client, containerID string) error {
-	return cli.ContainerStart(ctx, containerID, container.StartOptions{})
+	_, err := cli.ContainerStart(ctx, containerID, client.ContainerStartOptions{})
+	return err
 }
 
 func IsContainerRunning(ctx context.Context, cli *client.Client, containerID string) (bool, error) {
-	ctrJSON, err := cli.ContainerInspect(ctx, containerID)
+	ctrJSON, err := cli.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
 	if err != nil {
 		return false, err
 	}
-	return ctrJSON.State.Running, nil
+	return ctrJSON.Container.State.Running, nil
 }
 
 // CopyVolumeToStaging starts a temporary container with the specified volume mounted read-only,
@@ -219,7 +222,7 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 	// ensure config.Image is available locally
 	_, inspectErr := cli.ImageInspect(ctx, config.Image)
 	if inspectErr != nil {
-		rc, err := cli.ImagePull(ctx, config.Image, image.PullOptions{})
+		rc, err := cli.ImagePull(ctx, config.Image, client.ImagePullOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("pull alpine image: %w", err)
 		}
@@ -247,7 +250,7 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 	}
 
 	containerName := fmt.Sprintf("marina-copy-%d", time.Now().UnixNano())
-	resp, err := cli.ContainerCreate(ctx, config, hostConfig, nil, nil, containerName)
+	resp, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{Config: config, HostConfig: hostConfig, Name: containerName})
 	if err != nil {
 		return nil, fmt.Errorf("create copy container: %w", err)
 	}
@@ -257,10 +260,10 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 	// Ensure cleanup even if something goes wrong
 	defer func() {
 		timeout := 2
-		_ = cli.ContainerStop(ctx, containerID, container.StopOptions{Timeout: &timeout})
+		_, _ = cli.ContainerStop(ctx, containerID, client.ContainerStopOptions{Timeout: &timeout})
 	}()
 
-	if err := cli.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
+	if _, err := cli.ContainerStart(ctx, containerID, client.ContainerStartOptions{}); err != nil {
 		return nil, fmt.Errorf("start copy container: %w", err)
 	}
 
@@ -295,7 +298,7 @@ func CopyVolumeToStaging(ctx context.Context, cli *client.Client, hostBackupPath
 
 	// Stop container (will be auto-removed due to AutoRemove)
 	timeout := 2
-	if err := cli.ContainerStop(ctx, containerID, container.StopOptions{Timeout: &timeout}); err != nil {
+	if _, err := cli.ContainerStop(ctx, containerID, client.ContainerStopOptions{Timeout: &timeout}); err != nil {
 		return nil, fmt.Errorf("stop copy container: %w", err)
 	}
 
@@ -312,13 +315,13 @@ func GetBackupHostPath(ctx context.Context, cli *client.Client) (string, error) 
 	}
 
 	// Inspect Marina's container
-	inspect, err := cli.ContainerInspect(ctx, hostname)
+	inspect, err := cli.ContainerInspect(ctx, hostname, client.ContainerInspectOptions{})
 	if err != nil {
 		return "", fmt.Errorf("inspect marina container: %w", err)
 	}
 
 	// Find the mount for /backup
-	for _, mount := range inspect.Mounts {
+	for _, mount := range inspect.Container.Mounts {
 		if mount.Destination == "/backup" {
 			if mount.Type == "bind" {
 				return mount.Source, nil

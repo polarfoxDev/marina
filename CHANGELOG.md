@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-13
+
+### Changed
+
+- **Backend**: Updated Go from 1.26.0 to 1.27.0 (`go.mod`, Dockerfile, CI)
+- **Backend**: Updated all Go dependencies to latest versions (age 1.4.0, chi 5.5.0, minio-go 7.4.1,
+  modernc sqlite 1.64.0, `golang.org/x/*`, OpenTelemetry, etc.)
+- **Backend**: Migrated the Docker SDK from the frozen `github.com/docker/docker` (last release
+  v28.5.2) to its successor modules `github.com/moby/moby/client` v0.6.4 and
+  `github.com/moby/moby/api` v1.57.1. No behaviour change; API version negotiation is now the
+  client's default
+- **Frontend**: Updated React and React DOM to 19.3.1, Vite to 8.4.2, Tailwind CSS to 4.3.5,
+  ESLint to 10.17.0, typescript-eslint to 8.75.0, wouter to 3.13.0 and all other web dependencies to
+  latest versions
+- **Frontend**: TypeScript still held at 6.0.3 rather than 7.0 -- `typescript-eslint` 8.75 still
+  only supports `<6.1.0`
+- **Docker**: Frontend build stage now uses `node:24-alpine` instead of `node:20-alpine` (Node 20 is
+  end-of-life)
+
 ## [0.13.0] - 2026-12-13
 
 ### Added
@@ -319,7 +338,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker event listener for dynamic discovery
 - Configuration via config.yml and Docker labels
 
-[Unreleased]: https://github.com/polarfoxDev/marina/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/polarfoxDev/marina/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/polarfoxDev/marina/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/polarfoxDev/marina/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/polarfoxDev/marina/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/polarfoxDev/marina/compare/v0.10.0...v0.11.0

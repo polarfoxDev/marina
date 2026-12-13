@@ -2,7 +2,7 @@
 
 # Build cache mounts speed up dependency downloads
 
-ARG GO_VERSION=1.26
+ARG GO_VERSION=1.27
 
 FROM golang:${GO_VERSION}-alpine AS base
 WORKDIR /src
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go build -ldflags "-X github.com/polarfoxDev/marina/internal/version.Version=${VERSION}" -o /out/marinactl ./cmd/marinactl
 
 # Build the React frontend
-FROM node:20-alpine AS frontend
+FROM node:24-alpine AS frontend
 RUN corepack enable
 WORKDIR /app
 COPY web/package.json web/pnpm-lock.yaml ./
